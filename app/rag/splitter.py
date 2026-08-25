@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-"""文本分块策略。"""
-
 import logging
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+"""文本分块策略。"""
 
 logger = logging.getLogger(__name__)
 

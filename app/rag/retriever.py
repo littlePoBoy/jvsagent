@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-"""Milvus 向量检索器，同时作为 LangChain Tool 暴露给 Agent。"""
-
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -14,6 +12,8 @@ from langchain_milvus import Milvus
 from app.config import settings
 from app.rag.loader import load_documents
 from app.rag.splitter import split_documents
+
+"""Milvus 向量检索器，同时作为 LangChain Tool 暴露给 Agent。"""
 
 logger = logging.getLogger(__name__)
 

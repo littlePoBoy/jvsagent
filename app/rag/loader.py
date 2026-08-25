@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-"""文档加载器，支持 Markdown 和 PDF。"""
-
 import logging
 from pathlib import Path
 
 from langchain_community.document_loaders import DirectoryLoader, PyPDFLoader, TextLoader
 from langchain_core.documents import Document
+
+"""文档加载器，支持 Markdown 和 PDF。"""
 
 logger = logging.getLogger(__name__)
 

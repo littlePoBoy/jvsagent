@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-"""设备平台 HTTP 客户端（占位实现）。
-
-后续对接真实 API 时，只需修改此文件中的 BASE_URL 和认证逻辑。
-"""
-
 import logging
 
 import httpx
 
 from app.config import settings
+
+"""设备平台 HTTP 客户端（占位实现）。
+
+后续对接真实 API 时，只需修改此文件中的 BASE_URL 和认证逻辑。
+"""
 
 logger = logging.getLogger(__name__)
 
