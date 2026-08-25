@@ -38,7 +38,9 @@ class TestEncodingTool:
     @patch("app.agent.tools.encoding.device_api_request")
     def test_valid_encoding(self, mock_request):
         mock_request.return_value = {"status": "ok"}
-        result = set_video_encoding.invoke({"device_id": "cam-001", "codec": "H.265", "resolution": "1080p"})
+        result = set_video_encoding.invoke(
+            {"device_id": "cam-001", "codec": "H.265", "resolution": "1080p"}
+        )
         assert "H.265" in result
         assert "1080p" in result
 
@@ -74,11 +76,13 @@ class TestPlaybackTool:
         mock_request.return_value = {
             "data": {"url": "rtsp://example.com/playback", "duration": 3600}
         }
-        result = get_playback_url.invoke({
-            "device_id": "cam-001",
-            "start_time": "2024-01-15 10:00:00",
-            "end_time": "2024-01-15 11:00:00",
-        })
+        result = get_playback_url.invoke(
+            {
+                "device_id": "cam-001",
+                "start_time": "2024-01-15 10:00:00",
+                "end_time": "2024-01-15 11:00:00",
+            }
+        )
         assert "rtsp://example.com/playback" in result
 
 

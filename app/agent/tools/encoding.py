@@ -30,12 +30,16 @@ def set_video_encoding(
     if resolution not in valid_resolutions:
         return f"错误: 无效的分辨率 '{resolution}'，可选值: {', '.join(valid_resolutions)}"
 
-    result = device_api_request("PUT", f"/devices/{device_id}/encoding", json={
-        "codec": codec,
-        "resolution": resolution,
-        "bitrate": bitrate,
-        "fps": fps,
-    })
+    result = device_api_request(
+        "PUT",
+        f"/devices/{device_id}/encoding",
+        json={
+            "codec": codec,
+            "resolution": resolution,
+            "bitrate": bitrate,
+            "fps": fps,
+        },
+    )
     if "error" in result:
         return f"编码设置失败: {result['error']}"
     return f"设备 {device_id} 视频编码已设置: {codec}, {resolution}, {bitrate}kbps, {fps}fps"

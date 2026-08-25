@@ -47,11 +47,13 @@ async def chat(request: ChatRequest):
 
     # 调用 Agent
     agent = get_agent()
-    result = await agent.ainvoke({
-        "messages": history,
-        "conversation_id": conv.id,
-        "device_context": conv.device_context,
-    })
+    result = await agent.ainvoke(
+        {
+            "messages": history,
+            "conversation_id": conv.id,
+            "device_context": conv.device_context,
+        }
+    )
 
     # 提取回复和工具调用
     last_msg = result["messages"][-1]
@@ -125,9 +127,7 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                 elif event_type == "tool_complete":
                     pending_tools.pop(raw_event["tool_call_id"], None)
 
-                yield format_sse_event(
-                    ChatStreamEvent(conversation_id=conv.id, **raw_event)
-                )
+                yield format_sse_event(ChatStreamEvent(conversation_id=conv.id, **raw_event))
 
             reply = "".join(reply_parts)
             conversation_store.add_message(conv.id, "assistant", reply)

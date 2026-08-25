@@ -15,9 +15,13 @@ def start_patrol(device_ids: list[str]) -> str:
     if not device_ids:
         return "错误: 设备列表不能为空"
 
-    result = device_api_request("POST", "/devices/patrol", json={
-        "device_ids": device_ids,
-    })
+    result = device_api_request(
+        "POST",
+        "/devices/patrol",
+        json={
+            "device_ids": device_ids,
+        },
+    )
     if "error" in result:
         return f"巡检请求失败: {result['error']}"
 

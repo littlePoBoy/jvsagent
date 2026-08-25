@@ -19,10 +19,14 @@ def control_ptz(device_id: str, direction: str, speed: int = 5) -> str:
     if not 1 <= speed <= 10:
         return "错误: 速度必须在 1-10 之间"
 
-    result = device_api_request("POST", f"/devices/{device_id}/ptz", json={
-        "direction": direction,
-        "speed": speed,
-    })
+    result = device_api_request(
+        "POST",
+        f"/devices/{device_id}/ptz",
+        json={
+            "direction": direction,
+            "speed": speed,
+        },
+    )
     if "error" in result:
         return f"云台控制失败: {result['error']}"
     return f"设备 {device_id} 云台已向{direction}移动，速度 {speed}"

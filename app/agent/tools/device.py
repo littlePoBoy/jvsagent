@@ -39,9 +39,13 @@ def rename_device(device_id: str, new_name: str) -> str:
     if not new_name.strip():
         return "错误: 设备名称不能为空"
 
-    result = device_api_request("PUT", f"/devices/{device_id}/name", json={
-        "name": new_name,
-    })
+    result = device_api_request(
+        "PUT",
+        f"/devices/{device_id}/name",
+        json={
+            "name": new_name,
+        },
+    )
     if "error" in result:
         return f"重命名失败: {result['error']}"
     return f"设备 {device_id} 已重命名为 '{new_name}'"

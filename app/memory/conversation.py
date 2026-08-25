@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-"""会话上下文管理。
-
-开发阶段使用内存存储，接口可扩展为 Redis 等持久化方案。
-"""
-
 import uuid
 from datetime import datetime
 
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.config import settings
+
+"""会话上下文管理。
+
+开发阶段使用内存存储，接口可扩展为 Redis 等持久化方案。
+"""
 
 
 class Conversation:
@@ -50,11 +50,13 @@ class ConversationStore:
         """向会话添加消息。"""
         conv = self.get(conversation_id)
         if conv:
-            conv.messages.append({
-                "role": role,
-                "content": content,
-                "timestamp": datetime.now().isoformat(),
-            })
+            conv.messages.append(
+                {
+                    "role": role,
+                    "content": content,
+                    "timestamp": datetime.now().isoformat(),
+                }
+            )
 
     def get_langchain_messages(self, conversation_id: str) -> list:
         """将会话历史转换为 LangChain 消息格式，应用上下文窗口限制。"""

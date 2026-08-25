@@ -32,9 +32,7 @@ class DoubaoChatOpenAI(ChatOpenAI):
         delta = (choices[0].get("delta") or {}) if choices else {}
         reasoning_content = delta.get("reasoning_content")
         if generation_chunk and isinstance(reasoning_content, str):
-            generation_chunk.message.additional_kwargs["reasoning_content"] = (
-                reasoning_content
-            )
+            generation_chunk.message.additional_kwargs["reasoning_content"] = reasoning_content
         return generation_chunk
 
 
@@ -75,9 +73,7 @@ def extract_chunk_content(chunk: Any) -> tuple[str, str]:
             block_type = block.get("type")
             block_text = block.get("text", "")
             block_reasoning = (
-                block.get("reasoning_content")
-                or block.get("reasoning")
-                or block.get("thinking")
+                block.get("reasoning_content") or block.get("reasoning") or block.get("thinking")
             )
             if block_type in ("reasoning", "thinking") or block_reasoning:
                 reasoning_text = block_reasoning or block_text
