@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class ChatRequest(BaseModel):
+    """聊天请求。"""
+
+    message: str = Field(..., min_length=1, description="用户消息")
+    conversation_id: str | None = Field(None, description="会话 ID，为空则创建新会话")
+
+
+class ChatResponse(BaseModel):
+    """聊天响应。"""
+
+    reply: str = Field(..., description="Agent 回复")
+    conversation_id: str = Field(..., description="会话 ID")
+    tool_calls: list[str] = Field(default_factory=list, description="本次调用的工具列表")
+
+
+class ChatStreamEvent(BaseModel):
+    """聊天 SSE 事件。"""
+
+    event: Literal[
+        "text",
+        "reasoning",
+        "tool_start",
+        "tool_complete",
+        "tool_error",
+        "done",
+        "error",
+    ]
+    conversation_id: str
+    content: str | None = None
+    reasoning_content: str | None = None
+    tool_name: str | None = None
+    tool_call_id: str | None = None
+    reply: str | None = None
+    tool_calls: list[str] | None = None
+    error: str | None = None
+
+
+class KnowledgeUploadResponse(BaseModel):
+    """知识库上传响应。"""
+
+    chunks: int = Field(..., description="写入的文档块数量")
+    message: str
+
+
+class ConversationHistoryResponse(BaseModel):
+    """对话历史响应。"""
+
+    conversation_id: str
+    messages: list[dict]

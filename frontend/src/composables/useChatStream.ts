@@ -1,0 +1,98 @@
+import type { StreamEvent } from '../types'
+
+interface ParsedFrames {
+  events: StreamEvent[]
+  remainder: string
+}
+
+interface StreamChatOptions {
+  apiBaseUrl: string
+  message: string
+  conversationId: string | null
+  onEvent: (event: StreamEvent) => void
+  signal?: AbortSignal
+}
+
+export function readConversationId(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+export function parseSseFrames(buffer: string): ParsedFrames {
+  const events: StreamEvent[] = []
+  let remainder = buffer
+
+  while (true) {
+    const delimiterIndex = remainder.indexOf('\n\n')
+    if (delimiterIndex === -1) {
+      break
+    }
+
+    const frame = remainder.slice(0, delimiterIndex)
+    remainder = remainder.slice(delimiterIndex + 2)
+
+    const fields = new Map(
+      frame
+        .split('\n')
+        .filter((line) => line.includes(':'))
+        .map((line) => {
+          const separatorIndex = line.indexOf(':')
+          return [line.slice(0, separatorIndex), line.slice(separatorIndex + 1).trim()]
+        }),
+    )
+    const event = fields.get('event')
+    const data = fields.get('data')
+    if (!event || !data) {
+      continue
+    }
+
+    try {
+      events.push({ event, data: JSON.parse(data) as Record<string, unknown> })
+    } catch {
+      // 忽略格式错误的帧，继续处理后续服务端事件。
+    }
+  }
+
+  return { events, remainder }
+}
+
+export async function streamChat(options: StreamChatOptions): Promise<void> {
+  const response = await fetch(`${options.apiBaseUrl}/api/v1/chat/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: options.message,
+      conversation_id: options.conversationId,
+    }),
+    signal: options.signal,
+  })
+
+  if (!response.ok) {
+    throw new Error(`请求失败（${response.status}）`)
+  }
+  if (!response.body) {
+    throw new Error('浏览器不支持流式响应')
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        break
+      }
+
+      buffer += decoder.decode(value, { stream: true })
+      const parsed = parseSseFrames(buffer)
+      buffer = parsed.remainder
+      parsed.events.forEach(options.onEvent)
+    }
+
+    const trailing = parseSseFrames(`${buffer}${decoder.decode()}\n\n`)
+    trailing.events.forEach(options.onEvent)
+  } finally {
+    reader.releaseLock()
+  }
+}

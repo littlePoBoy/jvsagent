@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import json
+import logging
+import tempfile
+from collections.abc import AsyncGenerator
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
+
+from app.agent.graph import get_agent, stream_agent_events
+from app.api.schemas import (
+    ChatRequest,
+    ChatResponse,
+    ChatStreamEvent,
+    ConversationHistoryResponse,
+    KnowledgeUploadResponse,
+)
+from app.memory.conversation import conversation_store
+from app.rag.retriever import ingest_documents
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+def format_sse_event(event: ChatStreamEvent) -> str:
+    """将聊天事件编码为 SSE 帧。"""
+    data = event.model_dump(exclude_none=True)
+    event_name = data.pop("event")
+    return f"event: {event_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest):
+    """发送消息给 Agent，返回回复。"""
+    conv = conversation_store.get_or_create(request.conversation_id)
+    logger.info("收到聊天请求 conversation_id=%s chars=%d", conv.id, len(request.message))
+
+    # 记录用户消息
+    conversation_store.add_message(conv.id, "user", request.message)
+
+    # 获取历史消息 + 当前消息
+    history = conversation_store.get_langchain_messages(conv.id)
+
+    # 调用 Agent
+    agent = get_agent()
+    result = await agent.ainvoke({
+        "messages": history,
+        "conversation_id": conv.id,
+        "device_context": conv.device_context,
+    })
+
+    # 提取回复和工具调用
+    last_msg = result["messages"][-1]
+    reply = last_msg.content if hasattr(last_msg, "content") else str(last_msg)
+
+    tool_names = []
+    for msg in result["messages"]:
+        if hasattr(msg, "tool_calls") and msg.tool_calls:
+            tool_names.extend(tc["name"] for tc in msg.tool_calls)
+
+    # 记录助手回复
+    conversation_store.add_message(conv.id, "assistant", reply)
+    logger.info(
+        "聊天完成 conversation_id=%s tools=%s reply_chars=%d",
+        conv.id,
+        tool_names,
+        len(reply) if isinstance(reply, str) else 0,
+    )
+
+    return ChatResponse(
+        reply=reply,
+        conversation_id=conv.id,
+        tool_calls=tool_names,
+    )
+
+
+@router.post("/chat/stream")
+async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
+    """发送消息给 Agent，并以 SSE 实时返回文本和工具调用状态。"""
+    conv = conversation_store.get_or_create(body.conversation_id)
+    logger.info("收到流式聊天请求 conversation_id=%s chars=%d", conv.id, len(body.message))
+    conversation_store.add_message(conv.id, "user", body.message)
+    history = conversation_store.get_langchain_messages(conv.id)
+    agent = get_agent()
+
+    async def generate() -> AsyncGenerator[str, None]:
+        reply_parts: list[str] = []
+        tool_names: list[str] = []
+        pending_tools: dict[str, str] = {}
+        stream = stream_agent_events(
+            agent,
+            {
+                "messages": history,
+                "conversation_id": conv.id,
+                "device_context": conv.device_context,
+            },
+        )
+        try:
+            async for raw_event in stream:
+                if await request.is_disconnected():
+                    logger.info("流式聊天客户端已断开 conversation_id=%s", conv.id)
+                    conversation_store.add_message(
+                        conv.id, "assistant", "".join(reply_parts) or "请求已取消"
+                    )
+                    return
+
+                event_type = raw_event["event"]
+                if event_type == "text":
+                    reply_parts.append(raw_event["content"])
+                elif event_type == "tool_start":
+                    tool_names.append(raw_event["tool_name"])
+                    pending_tools[raw_event["tool_call_id"]] = raw_event["tool_name"]
+                elif event_type == "tool_complete":
+                    pending_tools.pop(raw_event["tool_call_id"], None)
+
+                yield format_sse_event(
+                    ChatStreamEvent(conversation_id=conv.id, **raw_event)
+                )
+
+            reply = "".join(reply_parts)
+            conversation_store.add_message(conv.id, "assistant", reply)
+            yield format_sse_event(
+                ChatStreamEvent(
+                    event="done",
+                    conversation_id=conv.id,
+                    reply=reply,
+                    tool_calls=tool_names,
+                )
+            )
+        except Exception:
+            logger.exception("流式聊天失败 conversation_id=%s", conv.id)
+            for tool_call_id, tool_name in pending_tools.items():
+                yield format_sse_event(
+                    ChatStreamEvent(
+                        event="tool_error",
+                        conversation_id=conv.id,
+                        tool_name=tool_name,
+                        tool_call_id=tool_call_id,
+                        error="工具调用失败",
+                    )
+                )
+            yield format_sse_event(
+                ChatStreamEvent(
+                    event="error",
+                    conversation_id=conv.id,
+                    error="Agent 执行失败，请稍后重试",
+                )
+            )
+        finally:
+            await stream.aclose()
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/conversations/{conversation_id}/history", response_model=ConversationHistoryResponse)
+async def get_history(conversation_id: str):
+    """获取对话历史。"""
+    history = conversation_store.get_history(conversation_id)
+    if not history:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return ConversationHistoryResponse(
+        conversation_id=conversation_id,
+        messages=history,
+    )
+
+
+@router.post("/knowledge/ingest", response_model=KnowledgeUploadResponse)
+async def ingest_knowledge() -> KnowledgeUploadResponse:
+    """将 knowledge/ 目录下的全部文档 embedding 写入 Milvus。"""
+    logger.info("收到知识库导入请求")
+    try:
+        chunks = ingest_documents("knowledge")
+    except Exception as exc:
+        logger.exception("知识库导入失败")
+        raise HTTPException(status_code=500, detail=f"导入失败: {exc}") from exc
+    logger.info("知识库导入结束: chunks=%d", chunks)
+    if chunks == 0:
+        return KnowledgeUploadResponse(
+            chunks=0,
+            message="knowledge/ 目录下没有可导入的文档",
+        )
+    return KnowledgeUploadResponse(
+        chunks=chunks,
+        message=f"已导入 {chunks} 个文档块",
+    )
+
+
+@router.post("/knowledge/upload", response_model=KnowledgeUploadResponse)
+async def upload_knowledge(file: UploadFile):
+    """上传文档到 RAG 知识库。"""
+    logger.info("收到知识库上传: filename=%s", file.filename)
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="文件名为空")
+
+    suffix = Path(file.filename).suffix.lower()
+    if suffix not in (".md", ".txt", ".pdf"):
+        raise HTTPException(status_code=400, detail="仅支持 .md, .txt, .pdf 格式")
+
+    # 保存到临时目录并导入
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir) / file.filename
+        content = await file.read()
+        tmp_path.write_bytes(content)
+
+        chunks = ingest_documents(tmpdir)
+
+    logger.info("知识库上传完成: filename=%s chunks=%d", file.filename, chunks)
+    return KnowledgeUploadResponse(
+        chunks=chunks,
+        message=f"已导入 {chunks} 个文档块",
+    )
