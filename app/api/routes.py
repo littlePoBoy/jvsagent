@@ -15,6 +15,7 @@ from app.api.schemas import (
     ChatResponse,
     ChatStreamEvent,
     ConversationHistoryResponse,
+    ConversationListResponse,
     KnowledgeUploadResponse,
 )
 from app.memory.conversation import conversation_store
@@ -74,6 +75,14 @@ async def chat(request: ChatRequest):
         reply=reply,
         conversation_id=conv.id,
         tool_calls=tool_names,
+    )
+
+
+@router.get("/conversations", response_model=ConversationListResponse)
+async def list_conversations():
+    """获取会话列表。"""
+    return ConversationListResponse(
+        conversations=conversation_store.list_conversations(),
     )
 
 

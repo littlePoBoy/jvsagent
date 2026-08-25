@@ -79,6 +79,29 @@ class ConversationStore:
         conv = self.get(conversation_id)
         return conv.messages if conv else []
 
+    def list_conversations(self) -> list[dict[str, str]]:
+        """按创建时间倒序返回会话摘要。"""
+        conversations = sorted(
+            self._conversations.values(),
+            key=lambda conversation: conversation.created_at,
+            reverse=True,
+        )
+        return [
+            {
+                "conversation_id": conversation.id,
+                "title": next(
+                    (
+                        message["content"]
+                        for message in conversation.messages
+                        if message["role"] == "user"
+                    ),
+                    "新会话",
+                ),
+                "created_at": conversation.created_at,
+            }
+            for conversation in conversations
+        ]
+
 
 # 全局会话存储实例
 conversation_store = ConversationStore()

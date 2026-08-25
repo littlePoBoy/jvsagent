@@ -54,3 +54,17 @@ class ConversationHistoryResponse(BaseModel):
 
     conversation_id: str
     messages: list[dict]
+
+
+class ConversationSummary(BaseModel):
+    """会话列表项。"""
+
+    conversation_id: str
+    title: str
+    created_at: str
+
+
+class ConversationListResponse(BaseModel):
+    """会话列表响应。"""
+
+    conversations: list[ConversationSummary]

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import { readConversationId, streamChat } from './composables/useChatStream'
-import type { ChatMessage, ToolCall } from './types'
+import { fetchConversationHistory, fetchConversations } from './composables/useConversations'
+import type { ChatMessage, ConversationSummary, ToolCall } from './types'
 import { renderMarkdown } from './utils/renderMarkdown'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
@@ -10,7 +11,10 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000
 const input = ref('')
 const messages = ref<ChatMessage[]>([])
 const conversationId = ref<string | null>(null)
+const conversations = ref<ConversationSummary[]>([])
 const isStreaming = ref(false)
+const isLoadingHistory = ref(false)
+const isLoadingConversations = ref(false)
 const error = ref('')
 const conversationEl = ref<HTMLElement | null>(null)
 let activeRequest: AbortController | null = null
@@ -30,6 +34,7 @@ function scrollToLatest() {
 watch(() => messages.value.length, scrollToLatest)
 
 onBeforeUnmount(() => activeRequest?.abort())
+onMounted(loadConversations)
 
 function toolLabel(name: string) {
   return name.replaceAll('_', ' ')
@@ -43,9 +48,58 @@ function statusLabel(status: ToolCall['status']) {
   }[status]
 }
 
+async function loadConversations() {
+  isLoadingConversations.value = true
+  try {
+    conversations.value = await fetchConversations(API_BASE_URL)
+  } catch (requestError) {
+    error.value = requestError instanceof Error ? requestError.message : '加载会话列表失败'
+  } finally {
+    isLoadingConversations.value = false
+  }
+}
+
+async function selectConversation(selectedConversationId: string) {
+  if (
+    isStreaming.value ||
+    isLoadingHistory.value ||
+    selectedConversationId === conversationId.value
+  ) {
+    return
+  }
+
+  error.value = ''
+  isLoadingHistory.value = true
+  try {
+    const history = await fetchConversationHistory(API_BASE_URL, selectedConversationId)
+    conversationId.value = history.conversation_id
+    messages.value = history.messages.map((message) => ({
+      id: crypto.randomUUID(),
+      role: message.role,
+      content: message.content,
+      status: 'complete',
+    }))
+  } catch (requestError) {
+    error.value = requestError instanceof Error ? requestError.message : '加载会话历史失败'
+  } finally {
+    isLoadingHistory.value = false
+    scrollToLatest()
+  }
+}
+
+function startNewConversation() {
+  if (isStreaming.value || isLoadingHistory.value) {
+    return
+  }
+
+  conversationId.value = null
+  messages.value = []
+  error.value = ''
+}
+
 async function sendMessage() {
   const message = input.value.trim()
-  if (!message || isStreaming.value) {
+  if (!message || isStreaming.value || isLoadingHistory.value) {
     return
   }
 
@@ -99,6 +153,7 @@ async function sendMessage() {
           if (nextConversationId) {
             conversationId.value = nextConversationId
             assistantMessage.status = 'complete'
+            void loadConversations()
           } else {
             assistantMessage.status = 'error'
             error.value = '服务端未返回有效的会话 ID'
@@ -127,76 +182,105 @@ async function sendMessage() {
 
 <template>
   <main class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark">J</span>
-        <div>
-          <p class="eyebrow">DEVICE INTELLIGENCE</p>
-          <h1>JVS Agent</h1>
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark">J</span>
+          <div>
+            <p class="eyebrow">DEVICE INTELLIGENCE</p>
+            <h1>JVS Agent</h1>
+          </div>
         </div>
-      </div>
-      <p class="connection" :class="{ active: !isStreaming }">
-        <span></span>{{ isStreaming ? 'Agent 处理中' : '服务已连接' }}
-      </p>
-    </header>
-
-    <section ref="conversationEl" class="conversation" :aria-busy="isStreaming">
-      <div v-if="messages.length === 0" class="welcome">
-        <p class="eyebrow">COMMAND CENTER</p>
-        <h2>需要处理哪台设备？</h2>
-        <p>查询状态、调整视频参数，或让 Agent 执行巡检。</p>
-        <div class="suggestions">
-          <button type="button" @click="input = '查看 camera-001 的设备信息'">
-            查看 camera-001 状态
-          </button>
-          <button type="button" @click="input = '巡检所有设备的在线状态'">
-            巡检所有设备
-          </button>
-        </div>
-      </div>
-
-      <article v-for="message in messages" :key="message.id" class="message" :class="message.role">
-        <div class="message-meta">{{ message.role === 'user' ? '操作员' : 'JVS Agent' }}</div>
-        <p v-if="message.role === 'user'" class="message-content">{{ message.content }}</p>
-        <template v-else>
-          <details v-if="message.reasoningContent" class="reasoning" open>
-            <summary>思考过程</summary>
-            <div class="reasoning-content">{{ message.reasoningContent }}</div>
-          </details>
-          <ul v-if="message.tools?.length" class="tool-list" aria-label="工具调用状态">
-            <li v-for="tool in message.tools" :key="tool.id" :class="tool.status">
-              <span class="tool-status"></span>
-              <span>{{ toolLabel(tool.name) }}</span>
-              <small>{{ statusLabel(tool.status) }}<template v-if="tool.detail"> · {{ tool.detail }}</template></small>
-            </li>
-          </ul>
-          <div
-            v-if="message.content"
-            class="message-content markdown-body"
-            v-html="renderMarkdown(message.content)"
-          ></div>
-          <p v-else-if="message.status === 'streaming'" class="typing">正在生成回复</p>
-        </template>
-      </article>
-    </section>
-
-    <footer class="composer">
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <form @submit.prevent="sendMessage">
-        <label class="sr-only" for="chat-input">输入给 Agent 的消息</label>
-        <textarea
-          id="chat-input"
-          v-model="input"
-          :disabled="isStreaming"
-          placeholder="输入设备操作或问题…"
-          rows="1"
-          @keydown.enter.exact.prevent="sendMessage"
-        ></textarea>
-        <button type="submit" :disabled="isStreaming || !input.trim()">
-          {{ isStreaming ? '处理中' : '发送' }}
+        <button type="button" class="new-conversation" :disabled="isStreaming" @click="startNewConversation">
+          新建会话
         </button>
-      </form>
-      <p class="composer-hint">Enter 发送 · Shift + Enter 换行</p>
-    </footer>
+      </div>
+
+      <nav class="conversation-nav" aria-label="历史会话">
+        <p class="sidebar-label">历史会话</p>
+        <p v-if="isLoadingConversations" class="empty-conversations">正在加载…</p>
+        <p v-else-if="conversations.length === 0" class="empty-conversations">暂无历史会话</p>
+        <button
+          v-for="conversation in conversations"
+          :key="conversation.conversation_id"
+          type="button"
+          class="conversation-item"
+          :class="{ active: conversation.conversation_id === conversationId }"
+          :aria-current="conversation.conversation_id === conversationId ? 'true' : undefined"
+          :disabled="isStreaming || isLoadingHistory"
+          @click="selectConversation(conversation.conversation_id)"
+        >
+          {{ conversation.title }}
+        </button>
+      </nav>
+    </aside>
+
+    <div class="chat-panel">
+      <header class="topbar">
+        <p class="connection" :class="{ active: !isStreaming }">
+          <span></span>{{ isStreaming ? 'Agent 处理中' : '服务已连接' }}
+        </p>
+      </header>
+
+      <section ref="conversationEl" class="conversation" :aria-busy="isStreaming || isLoadingHistory">
+        <p v-if="isLoadingHistory" class="loading-history">正在加载历史消息…</p>
+        <div v-if="!isLoadingHistory && messages.length === 0" class="welcome">
+          <p class="eyebrow">COMMAND CENTER</p>
+          <h2>需要处理哪台设备？</h2>
+          <p>查询状态、调整视频参数，或让 Agent 执行巡检。</p>
+          <div class="suggestions">
+            <button type="button" @click="input = '查看 camera-001 的设备信息'">
+              查看 camera-001 状态
+            </button>
+            <button type="button" @click="input = '巡检所有设备的在线状态'">
+              巡检所有设备
+            </button>
+          </div>
+        </div>
+
+        <article v-for="message in messages" :key="message.id" class="message" :class="message.role">
+          <div class="message-meta">{{ message.role === 'user' ? '操作员' : 'JVS Agent' }}</div>
+          <p v-if="message.role === 'user'" class="message-content">{{ message.content }}</p>
+          <template v-else>
+            <details v-if="message.reasoningContent" class="reasoning" open>
+              <summary>思考过程</summary>
+              <div class="reasoning-content">{{ message.reasoningContent }}</div>
+            </details>
+            <ul v-if="message.tools?.length" class="tool-list" aria-label="工具调用状态">
+              <li v-for="tool in message.tools" :key="tool.id" :class="tool.status">
+                <span class="tool-status"></span>
+                <span>{{ toolLabel(tool.name) }}</span>
+                <small>{{ statusLabel(tool.status) }}<template v-if="tool.detail"> · {{ tool.detail }}</template></small>
+              </li>
+            </ul>
+            <div
+              v-if="message.content"
+              class="message-content markdown-body"
+              v-html="renderMarkdown(message.content)"
+            ></div>
+            <p v-else-if="message.status === 'streaming'" class="typing">正在生成回复</p>
+          </template>
+        </article>
+      </section>
+
+      <footer class="composer">
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <form @submit.prevent="sendMessage">
+          <label class="sr-only" for="chat-input">输入给 Agent 的消息</label>
+          <textarea
+            id="chat-input"
+            v-model="input"
+            :disabled="isStreaming || isLoadingHistory"
+            placeholder="输入设备操作或问题…"
+            rows="1"
+            @keydown.enter.exact.prevent="sendMessage"
+          ></textarea>
+          <button type="submit" :disabled="isStreaming || isLoadingHistory || !input.trim()">
+            {{ isStreaming ? '处理中' : '发送' }}
+          </button>
+        </form>
+        <p class="composer-hint">Enter 发送 · Shift + Enter 换行</p>
+      </footer>
+    </div>
   </main>
 </template>

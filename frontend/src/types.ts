@@ -16,6 +16,23 @@ export interface ChatMessage {
   status?: 'streaming' | 'complete' | 'error'
 }
 
+export interface ConversationSummary {
+  conversation_id: string
+  title: string
+  created_at: string
+}
+
+export interface ConversationHistoryMessage {
+  role: 'user' | 'assistant'
+  content: string
+  timestamp: string
+}
+
+export interface ConversationHistory {
+  conversation_id: string
+  messages: ConversationHistoryMessage[]
+}
+
 export interface StreamEvent {
   event: string
   data: Record<string, unknown>
