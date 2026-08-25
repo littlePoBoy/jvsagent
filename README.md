@@ -110,7 +110,42 @@ INFO:     Application startup complete.
 > 它会在你修改代码后自动重启服务，方便开发调试。
 > 生产环境部署时去掉这个参数。
 
-### 6. 测试一下
+### 6. 启动前端界面
+
+前端是一个基于 Vue 3、TypeScript 和 Vite 的聊天界面，支持流式展示 Agent 回复、思考过程和工具调用状态。
+
+在**另一个终端**中执行：
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+启动后访问终端输出的地址（默认是 http://localhost:5173）。前端默认请求 `http://localhost:8000` 上启动的后端服务，因此请保持第 5 步的后端服务运行。
+
+如果后端服务地址不是 `http://localhost:8000`，可在启动前端前设置环境变量：
+
+```bash
+VITE_API_BASE_URL=http://你的后端地址 npm run dev
+```
+
+前端常用命令：
+
+```bash
+cd frontend
+
+# 构建生产版本
+npm run build
+
+# 运行前端测试
+npm test
+
+# 本地预览构建产物
+npm run preview
+```
+
+### 7. 测试一下
 
 打开浏览器访问 http://localhost:8000/docs 可以看到 API 文档。
 
@@ -156,6 +191,10 @@ jvsAgent/
 │   │   └── schemas.py            # 请求/响应数据结构
 │   └── memory/                   # 会话管理
 │       └── conversation.py       # 保存对话历史
+├── frontend/                     # Vue 3 前端聊天界面
+│   ├── src/App.vue               # 聊天页面和流式消息展示
+│   ├── src/composables/          # 前端组合式逻辑（SSE 流式请求）
+│   └── package.json              # 前端依赖和开发命令
 ├── knowledge/                    # 知识库文档（放这里会被 RAG 索引）
 │   └── device-guide.md           # 设备管理平台集成指南
 ├── tests/                        # 测试代码
@@ -306,3 +345,5 @@ GET /api/v1/conversations/{conversation_id}/history
 - [ ] 启动 Milvus（可用 Docker: `docker run -d -p 19530:19530 milvusdb/milvus`）
 - [ ] 修改 `app/agent/tools/_http.py`，对接真实的设备 API
 - [ ] 在 `knowledge/` 目录下添加更多知识库文档
+- [ ] 编写tools
+- [ ] 安全护栏：提示词注入
