@@ -347,3 +347,4 @@ GET /api/v1/conversations/{conversation_id}/history
 - [ ] 在 `knowledge/` 目录下添加更多知识库文档
 - [ ] 编写tools
 - [ ] 安全护栏：提示词注入
+- [ ] 可视化展示agent调用链，token，耗时等
