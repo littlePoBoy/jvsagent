@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "JVS Agent — 智能设备管理助手架构",
+    "quality_profile": "showcase",
+    "viewBox": [900, 500],
+    "views": [
+      {
+        "id": "request-flow",
+        "label": "用户请求流程",
+        "focus": ["frontend", "api", "agent", "llm"],
+        "note": "从前端到 LLM 的主要请求路径"
+      },
+      {
+        "id": "tool-execution",
+        "label": "工具执行流程",
+        "focus": ["agent", "tools", "device-api"],
+        "note": "Agent 调用工具与设备平台交互"
+      },
+      {
+        "id": "rag-pipeline",
+        "label": "RAG 知识检索",
+        "focus": ["rag", "milvus"],
+        "note": "知识库文档检索与向量化流程"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "frontend",
+      "type": "frontend",
+      "label": "Vue 3 前端",
+      "sublabel": "聊天界面 · Vite",
+      "pos": [50, 200],
+      "size": [130, 56],
+      "tag": "TypeScript"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "FastAPI 后端",
+      "sublabel": "API 服务 :8000",
+      "pos": [250, 200],
+      "size": [130, 56],
+      "tag": "Python"
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "LangGraph Agent",
+      "sublabel": "状态机 · 决策引擎",
+      "pos": [450, 200],
+      "size": [130, 56],
+      "tag": "AI 核心"
+    },
+    {
+      "id": "llm",
+      "type": "cloud",
+      "label": "豆包 LLM",
+      "sublabel": "OpenAI 兼容",
+      "pos": [450, 60],
+      "size": [130, 56],
+      "tag": "doubao-seed-evolving"
+    },
+    {
+      "id": "tools",
+      "type": "backend",
+      "label": "工具集",
+      "sublabel": "7 个设备管理工具",
+      "pos": [650, 200],
+      "size": [130, 56]
+    },
+    {
+      "id": "device-api",
+      "type": "external",
+      "label": "设备平台 API",
+      "sublabel": "视频监控设备",
+      "pos": [650, 340],
+      "size": [130, 56],
+      "tag": "HTTP REST"
+    },
+    {
+      "id": "rag",
+      "type": "backend",
+      "label": "RAG 系统",
+      "sublabel": "文档检索 · 分块",
+      "pos": [250, 340],
+      "size": [130, 56]
+    },
+    {
+      "id": "milvus",
+      "type": "database",
+      "label": "Milvus",
+      "sublabel": "向量数据库 :19530",
+      "pos": [50, 340],
+      "size": [130, 56],
+      "tag": "cloudsee_docs"
+    },
+    {
+      "id": "memory",
+      "type": "database",
+      "label": "会话存储",
+      "sublabel": "对话历史",
+      "pos": [250, 60],
+      "size": [130, 56]
+    },
+    {
+      "id": "knowledge",
+      "type": "database",
+      "label": "知识库",
+      "sublabel": "Markdown/PDF 文档",
+      "pos": [450, 340],
+      "size": [130, 56],
+      "tag": "knowledge/"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "JVS Agent 服务",
+      "wraps": ["api", "agent", "tools", "rag", "memory"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "frontend-to-api",
+      "from": "frontend",
+      "to": "api",
+      "label": "SSE 流式请求",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-to-agent",
+      "from": "api",
+      "to": "agent",
+      "label": "LangChain 调用",
+      "labelAt": [415, 270]
+    },
+    {
+      "id": "agent-to-llm",
+      "from": "agent",
+      "to": "llm",
+      "label": "推理决策",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "agent-to-tools",
+      "from": "agent",
+      "to": "tools",
+      "label": "工具调用",
+      "labelAt": [615, 270]
+    },
+    {
+      "id": "tools-to-device",
+      "from": "tools",
+      "to": "device-api",
+      "label": "HTTP REST",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [715, 270]
+    },
+    {
+      "id": "rag-to-milvus",
+      "from": "rag",
+      "to": "milvus",
+      "label": "向量搜索"
+    },
+    {
+      "id": "knowledge-to-rag",
+      "from": "knowledge",
+      "to": "rag",
+      "label": "文档导入",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "前端层",
+      "items": ["Vue 3 + TypeScript + Vite", "SSE 流式消息展示", "思考过程与工具状态实时显示"]
+    },
+    {
+      "dot": "emerald",
+      "title": "Agent 核心",
+      "items": ["LangGraph 状态机编排", "7 个设备管理工具", "RAG 知识库检索增强"]
+    },
+    {
+      "dot": "rose",
+      "title": "外部服务",
+      "items": ["豆包 LLM 推理", "Milvus 向量存储", "设备平台 API"]
+    }
+  ]
+}
