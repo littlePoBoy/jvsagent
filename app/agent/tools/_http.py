@@ -1,17 +1,104 @@
 from __future__ import annotations
 
 import logging
+import time
+from threading import Lock
 
 import httpx
 
 from app.config import settings
 
-"""设备平台 HTTP 客户端（占位实现）。
-
-后续对接真实 API 时，只需修改此文件中的 BASE_URL 和认证逻辑。
-"""
-
 logger = logging.getLogger(__name__)
+
+
+class CloudSeeTokenManager:
+    """慧视云 AccessToken 管理器，自动获取和刷新 token。
+
+    AccessToken 有效期 2 小时，每天最多刷新 1000 次。
+    """
+
+    def __init__(self):
+        self._token: str | None = None
+        self._expire_at: float = 0
+        self._lock = Lock()
+
+    def get_token(self) -> str:
+        """获取有效的 AccessToken，过期时自动刷新。"""
+        with self._lock:
+            if self._token and time.time() < self._expire_at - 60:
+                return self._token
+            return self._refresh_token()
+
+    def _refresh_token(self) -> str:
+        """调用 /v1/api/token/get_token 获取新 token。"""
+        url = f"{settings.cloudsee_base_url}/v1/api/token/get_token"
+        payload = {
+            "appKey": settings.cloudsee_app_key,
+            "appSecret": settings.cloudsee_app_secret,
+        }
+        logger.info("正在刷新慧视云 AccessToken")
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(url, json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+
+            if data.get("code") != 1000:
+                raise RuntimeError(f"获取 token 失败: code={data.get('code')}, msg={data.get('msg')}")
+
+            token_data = data["data"]
+            self._token = token_data["accessToken"]
+            expire_seconds = token_data.get("expire", 7200)
+            self._expire_at = time.time() + expire_seconds
+            logger.info("AccessToken 刷新成功，有效期 %d 秒", expire_seconds)
+            return self._token
+        except Exception as e:
+            logger.exception("刷新 AccessToken 异常")
+            raise RuntimeError(f"刷新 AccessToken 失败: {e}")
+
+
+# 全局 token 管理器实例
+_token_manager = CloudSeeTokenManager()
+
+
+def cloudsee_api_request(path: str, json: dict | None = None) -> dict:
+    """向慧视云开放平台发送 POST 请求。
+
+    Args:
+        path: API 路径，例如 "/v1/api/device/get_list"
+        json: 请求体 JSON
+
+    Returns:
+        响应 JSON，错误时返回 {"error": "错误描述"}
+    """
+    url = f"{settings.cloudsee_base_url}{path}"
+    token = _token_manager.get_token()
+    headers = {
+        "Content-Type": "application/json",
+        "X-Token": token,
+    }
+
+    logger.info("慧视云 API 请求: POST %s", url)
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.post(url, json=json or {}, headers=headers)
+            logger.info("慧视云 API 响应: POST %s status=%s", url, resp.status_code)
+            resp.raise_for_status()
+            return resp.json()
+    except httpx.ConnectError:
+        logger.error("慧视云 API 无法连接: %s", url)
+        return {"error": f"无法连接慧视云平台 ({url})，请检查网络"}
+    except httpx.HTTPStatusError as e:
+        logger.error(
+            "慧视云 API HTTP 错误: POST %s status=%s body=%s",
+            url,
+            e.response.status_code,
+            e.response.text[:500],
+        )
+        return {"error": f"HTTP {e.response.status_code}: {e.response.text}"}
+    except Exception as e:
+        logger.exception("慧视云 API 请求异常: POST %s", url)
+        return {"error": f"请求异常: {str(e)}"}
 
 
 def device_api_request(
@@ -20,7 +107,7 @@ def device_api_request(
     params: dict | None = None,
     json: dict | None = None,
 ) -> dict:
-    """向设备平台发送 HTTP 请求。
+    """向设备平台发送 HTTP 请求（兼容旧接口）。
 
     Args:
         method: HTTP 方法 (GET, POST, PUT, DELETE)

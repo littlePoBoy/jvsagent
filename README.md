@@ -221,10 +221,12 @@ Agent 思考: 需要用 get_device_info 工具
 
 ### 什么是 Tool（工具）？
 
-工具是 Agent 能调用的"能力"。本项目有 7 个工具：
+工具是 Agent 能调用的"能力"。本项目有 9 个工具：
 
 | 工具 | 功能 | 示例 |
 |------|------|------|
+| `list_devices` | 获取设备列表 | "我有哪些设备？" |
+| `get_device_details` | 获取设备详情 | "查看设备 A10000010001 的详细信息" |
 | `control_ptz` | 控制云台 | "把摄像头向左转" |
 | `set_video_encoding` | 设置编码 | "改成 H.265 1080p" |
 | `get_device_info` | 查设备信息 | "camera-001 什么状态？" |
@@ -342,7 +344,7 @@ GET /api/v1/conversations/{conversation_id}/history
 ## 下一步
 
 - [ ] 配置 `.env` 中的豆包 API Key
-- [ ] 启动 Milvus（可用 Docker: `docker run -d -p 19530:19530 milvusdb/milvus`）
+- [x] 启动 Milvus（可用 Docker: `docker run -d -p 19530:19530 milvusdb/milvus`）
 - [ ] 修改 `app/agent/tools/_http.py`，对接真实的设备 API
 - [ ] 在 `knowledge/` 目录下添加更多知识库文档
 - [ ] 编写tools

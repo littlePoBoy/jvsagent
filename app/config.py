@@ -22,9 +22,14 @@ class Settings(BaseSettings):
     embedding_concurrency: int = 8
     embedding_dimensions: int = 1024
 
-    # 设备平台 API
+    # 设备平台 API (占位)
     device_api_base_url: str = "http://localhost:8080/api/v1"
     device_api_key: str = ""
+
+    # 慧视云开放平台 API
+    cloudsee_base_url: str = "https://openapi.cloudsee.com"
+    cloudsee_app_key: str = ""
+    cloudsee_app_secret: str = ""
 
     # 会话管理
     max_context_turns: int = 20
