@@ -6,16 +6,20 @@ import tempfile
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException, Query, Request, UploadFile
+from fastapi import Path as PathParam
 from fastapi.responses import StreamingResponse
 
 from app.agent.graph import get_agent, stream_agent_events
+from app.agent.tools._http import cloudsee_api_request
 from app.api.schemas import (
     ChatRequest,
     ChatResponse,
     ChatStreamEvent,
     ConversationHistoryResponse,
     ConversationListResponse,
+    DeviceDetailResponse,
+    DeviceListResponse,
     KnowledgeUploadResponse,
 )
 from app.memory.conversation import conversation_store
@@ -31,6 +35,56 @@ def format_sse_event(event: ChatStreamEvent) -> str:
     data = event.model_dump(exclude_none=True)
     event_name = data.pop("event")
     return f"event: {event_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.get("/devices", response_model=DeviceListResponse)
+async def list_devices(
+    page_start: int = Query(1, ge=1, description="分页起始页，从 1 开始"),
+    page_size: int = Query(10, ge=1, le=500, description="每页设备数量"),
+):
+    """查询慧视云平台设备列表。"""
+    result = cloudsee_api_request(
+        "/v1/api/device/get_list",
+        json={"pageStart": page_start, "pageSize": page_size},
+    )
+    if "error" in result:
+        raise HTTPException(status_code=502, detail=result["error"])
+    if result.get("code") != 1000:
+        raise HTTPException(
+            status_code=502,
+            detail=f"设备列表查询失败: code={result.get('code')}, msg={result.get('msg')}",
+        )
+
+    data = result.get("data", {})
+    page = data.get("page", {})
+    return DeviceListResponse(
+        total=page.get("total", 0),
+        page=page.get("curPage", page_start),
+        items=data.get("items", []),
+    )
+
+
+@router.get(
+    "/devices/{device_sn}",
+    response_model=DeviceDetailResponse,
+)
+async def get_device_details(
+    device_sn: str = PathParam(..., min_length=1, description="设备序列号"),
+):
+    """查询指定设备的详细信息。"""
+    result = cloudsee_api_request(
+        "/v1/api/device/get_device_details",
+        json={"deviceSn": device_sn},
+    )
+    if "error" in result:
+        raise HTTPException(status_code=502, detail=result["error"])
+    if result.get("code") != 1000:
+        raise HTTPException(
+            status_code=502,
+            detail=f"设备详情查询失败: code={result.get('code')}, msg={result.get('msg')}",
+        )
+
+    return DeviceDetailResponse(data=result.get("data", {}))
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -95,6 +149,7 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
     logger.info("收到流式聊天请求 conversation_id=%s chars=%d", conv.id, len(body.message))
     conversation_store.add_message(conv.id, "user", body.message)
     history = conversation_store.get_langchain_messages(conv.id)
+    logger.info("conversation_id=%s history=%s" ,conv.id, history)
     agent = get_agent()
 
     async def generate() -> AsyncGenerator[str, None]:

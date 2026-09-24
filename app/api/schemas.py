@@ -68,3 +68,17 @@ class ConversationListResponse(BaseModel):
     """会话列表响应。"""
 
     conversations: list[ConversationSummary]
+
+
+class DeviceListResponse(BaseModel):
+    """设备列表响应。"""
+
+    total: int = Field(..., description="设备总数")
+    page: int = Field(..., description="当前页码")
+    items: list[dict] = Field(default_factory=list, description="设备列表")
+
+
+class DeviceDetailResponse(BaseModel):
+    """设备详情响应。"""
+
+    data: dict = Field(..., description="设备详情")

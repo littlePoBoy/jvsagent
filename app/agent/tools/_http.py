@@ -38,7 +38,7 @@ class CloudSeeTokenManager:
         }
         logger.info("正在刷新慧视云 AccessToken")
         try:
-            with httpx.Client(timeout=10.0) as client:
+            with httpx.Client(timeout=10.0, verify=False) as client:
                 resp = client.post(url, json=payload)
                 resp.raise_for_status()
                 data = resp.json()
@@ -80,7 +80,7 @@ def cloudsee_api_request(path: str, json: dict | None = None) -> dict:
 
     logger.info("慧视云 API 请求: POST %s", url)
     try:
-        with httpx.Client(timeout=15.0) as client:
+        with httpx.Client(timeout=15.0, verify=False) as client:
             resp = client.post(url, json=json or {}, headers=headers)
             logger.info("慧视云 API 响应: POST %s status=%s", url, resp.status_code)
             resp.raise_for_status()
