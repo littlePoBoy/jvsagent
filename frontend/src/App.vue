@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import { readConversationId, streamChat } from './composables/useChatStream'
 import { fetchConversationHistory, fetchConversations } from './composables/useConversations'
 import { fetchDevices } from './composables/useDevices'
 import type { ChatMessage, ConversationSummary, DeviceListResponse, ToolCall } from './types'
+import { getDeviceMentionSuggestions } from './utils/deviceMentions'
 import { renderMarkdown } from './utils/renderMarkdown'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
@@ -21,6 +22,15 @@ const deviceList = ref<DeviceListResponse | null>(null)
 const deviceError = ref('')
 const error = ref('')
 const conversationEl = ref<HTMLElement | null>(null)
+const chatInputEl = ref<HTMLTextAreaElement | null>(null)
+const selectedMentionIndex = ref(0)
+const mentionMenuVisible = ref(true)
+const mentionSuggestions = computed(() =>
+  getDeviceMentionSuggestions(input.value, deviceList.value?.items ?? []),
+)
+const mentionDevices = computed(() =>
+  mentionSuggestions.value?.groups.flatMap((group) => group.devices) ?? [],
+)
 let activeRequest: AbortController | null = null
 let scrollScheduled = false
 
@@ -36,6 +46,13 @@ function scrollToLatest() {
 }
 
 watch(() => messages.value.length, scrollToLatest)
+watch(mentionSuggestions, (suggestions) => {
+  mentionMenuVisible.value = true
+  selectedMentionIndex.value = 0
+  if (suggestions && !deviceList.value && !isLoadingDevices.value) {
+    void loadDevices()
+  }
+})
 
 onBeforeUnmount(() => activeRequest?.abort())
 onMounted(() => {
@@ -75,6 +92,73 @@ async function loadDevices() {
     deviceError.value = requestError instanceof Error ? requestError.message : '查询设备列表失败'
   } finally {
     isLoadingDevices.value = false
+  }
+}
+
+function mentionOptionIndex(device: DeviceListResponse['items'][number]) {
+  return mentionDevices.value.indexOf(device)
+}
+
+function moveMentionSelection(offset: number) {
+  const count = mentionDevices.value.length
+  if (count === 0) {
+    return
+  }
+  selectedMentionIndex.value = (selectedMentionIndex.value + offset + count) % count
+}
+
+function selectMention(device: DeviceListResponse['items'][number]) {
+  const suggestions = mentionSuggestions.value
+  if (!suggestions) {
+    return
+  }
+
+  const deviceId = String(device.deviceSn ?? '').trim()
+  if (!deviceId) {
+    return
+  }
+
+  input.value = `${input.value.slice(0, suggestions.start)}@${deviceId} `
+  mentionMenuVisible.value = false
+  nextTick(() => {
+    chatInputEl.value?.focus()
+    chatInputEl.value?.setSelectionRange(input.value.length, input.value.length)
+  })
+}
+
+function handleComposerKeydown(event: KeyboardEvent) {
+  const suggestions = mentionSuggestions.value
+  const canSelect = mentionMenuVisible.value && mentionDevices.value.length > 0
+
+  if (event.key === 'Escape' && suggestions) {
+    event.preventDefault()
+    mentionMenuVisible.value = false
+    return
+  }
+  if (canSelect && event.key === 'ArrowDown') {
+    event.preventDefault()
+    moveMentionSelection(1)
+    return
+  }
+  if (canSelect && event.key === 'ArrowUp') {
+    event.preventDefault()
+    moveMentionSelection(-1)
+    return
+  }
+  if (canSelect && (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
+    event.preventDefault()
+    selectMention(mentionDevices.value[selectedMentionIndex.value])
+    return
+  }
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    sendMessage()
+  }
+}
+
+function closeMentionMenu() {
+  if (mentionSuggestions.value) {
+    mentionMenuVisible.value = false
   }
 }
 
@@ -317,13 +401,50 @@ async function sendMessage() {
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <form @submit.prevent="sendMessage">
           <label class="sr-only" for="chat-input">输入给 Agent 的消息</label>
+          <div
+            v-if="mentionMenuVisible && mentionSuggestions"
+            id="device-mention-menu"
+            class="mention-menu"
+            role="listbox"
+            aria-label="设备 ID 联想"
+          >
+            <p v-if="isLoadingDevices && !deviceList" class="mention-empty">正在加载设备…</p>
+            <p v-else-if="mentionDevices.length === 0" class="mention-empty">
+              {{ deviceError || '没有匹配的设备 ID' }}
+            </p>
+            <template v-else>
+              <section v-for="group in mentionSuggestions.groups" :key="group.label">
+                <p class="mention-group" :class="{ online: group.online }">
+                  <span></span>{{ group.label }}
+                </p>
+                <button
+                  v-for="device in group.devices"
+                  :id="`mention-option-${mentionOptionIndex(device)}`"
+                  :key="String(device.deviceSn)"
+                  type="button"
+                  role="option"
+                  class="mention-option"
+                  :class="{ selected: mentionDevices[selectedMentionIndex] === device }"
+                  :aria-selected="mentionDevices[selectedMentionIndex] === device"
+                  @mousedown.prevent
+                  @click="selectMention(device)"
+                >
+                  {{ device.deviceSn }}
+                </button>
+              </section>
+            </template>
+          </div>
           <textarea
             id="chat-input"
+            ref="chatInputEl"
             v-model="input"
             :disabled="isStreaming || isLoadingHistory"
-            placeholder="输入设备操作或问题…"
+            :aria-expanded="mentionMenuVisible && Boolean(mentionSuggestions)"
+            aria-controls="device-mention-menu"
+            placeholder="输入设备操作或问题…（输入 @ 可选择设备）"
             rows="1"
-            @keydown.enter.exact.prevent="sendMessage"
+            @blur="closeMentionMenu"
+            @keydown="handleComposerKeydown"
           ></textarea>
           <button type="submit" :disabled="isStreaming || isLoadingHistory || !input.trim()">
             {{ isStreaming ? '处理中' : '发送' }}

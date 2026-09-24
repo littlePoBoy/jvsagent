@@ -1,0 +1,45 @@
+import type { DeviceListItem } from '../types'
+
+export interface DeviceMentionGroup {
+  label: string
+  online: boolean
+  devices: DeviceListItem[]
+}
+
+export interface DeviceMentionSuggestions {
+  query: string
+  start: number
+  groups: DeviceMentionGroup[]
+}
+
+export function getDeviceMentionSuggestions(
+  value: string,
+  devices: DeviceListItem[],
+): DeviceMentionSuggestions | null {
+  const match = /@([^\s@]*)$/.exec(value)
+  if (!match) {
+    return null
+  }
+
+  const query = match[1].toLowerCase()
+  const start = value.length - match[0].length
+  const normalized = devices
+    .map((device) => ({
+      device,
+      id: String(device.deviceSn ?? '').trim(),
+      online: device.deviceState === 1,
+    }))
+    .filter(({ id }) => id.length > 0 && id.toLowerCase().includes(query))
+
+  const onlineDevices = normalized.filter(({ online }) => online).map(({ device }) => device)
+  const offlineDevices = normalized.filter(({ online }) => !online).map(({ device }) => device)
+
+  return {
+    query: match[1],
+    start,
+    groups: [
+      { label: '在线', online: true, devices: onlineDevices },
+      { label: '离线', online: false, devices: offlineDevices },
+    ].filter((group) => group.devices.length > 0),
+  }
+}

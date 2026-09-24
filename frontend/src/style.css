@@ -292,6 +292,7 @@ h1 { margin: 2px 0 0; font-size: 18px; letter-spacing: -.04em; }
 
 .composer { border-top: 1px solid #243a3b; background: rgba(8, 16, 18, .78); }
 .composer form {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 10px;
@@ -313,6 +314,58 @@ textarea {
   line-height: 1.4;
 }
 textarea::placeholder { color: #66807d; }
+.mention-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 10;
+  max-height: 250px;
+  overflow-y: auto;
+  border: 1px solid #395354;
+  background: #101c1d;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .35);
+}
+.mention-group {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 11px;
+  border-bottom: 1px solid #243a3b;
+  background: #142324;
+  color: #829795;
+  font-size: 11px;
+}
+.mention-group span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f18d7a;
+}
+.mention-group.online span { background: #8ce5c9; }
+.mention-option {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  color: #c7d8d6;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.mention-option:hover,
+.mention-option.selected {
+  color: #dff7ef;
+  background: #173233;
+}
+.mention-empty {
+  margin: 0;
+  padding: 13px;
+  color: #9eaeae;
+  font-size: 12px;
+}
 .composer button {
   min-height: 38px;
   padding: 0 16px;
