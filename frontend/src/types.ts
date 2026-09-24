@@ -33,6 +33,17 @@ export interface ConversationHistory {
   messages: ConversationHistoryMessage[]
 }
 
+export interface DeviceListItem {
+  deviceState?: number
+  [key: string]: unknown
+}
+
+export interface DeviceListResponse {
+  total: number
+  page: number
+  items: DeviceListItem[]
+}
+
 export interface StreamEvent {
   event: string
   data: Record<string, unknown>

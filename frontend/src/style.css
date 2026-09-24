@@ -130,6 +130,57 @@ h1 { margin: 2px 0 0; font-size: 18px; letter-spacing: -.04em; }
   text-align: left;
 }
 .suggestions button:hover { border-color: #8ce5c9; color: #8ce5c9; }
+.device-overview {
+  margin-top: 30px;
+  padding-top: 20px;
+  border-top: 1px solid #294344;
+}
+.device-overview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.device-overview-header button {
+  padding: 8px 11px;
+  color: #8ce5c9;
+  border: 1px solid #395354;
+  background: transparent;
+  font-size: 12px;
+}
+.device-overview-header button:hover { border-color: #8ce5c9; }
+.device-overview-error,
+.device-overview-empty {
+  margin: 14px 0 0;
+  color: #9eaeae;
+  font-size: 12px;
+}
+.device-overview-error { color: #f18d7a; }
+.device-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 16px;
+}
+.device-stat {
+  padding: 14px 12px;
+  border: 1px solid #395354;
+  background: rgba(16, 28, 29, .72);
+}
+.device-stat strong {
+  display: block;
+  color: #dff7ef;
+  font-size: 26px;
+  line-height: 1;
+}
+.device-stat span {
+  display: block;
+  margin-top: 8px;
+  color: #9eaeae;
+  font-size: 11px;
+}
+.device-stat.online strong { color: #8ce5c9; }
+.device-stat.offline strong { color: #d8a75d; }
 
 .message { max-width: 82%; margin: 0 0 26px; }
 .message.user { margin-left: auto; }
@@ -298,4 +349,5 @@ textarea::placeholder { color: #66807d; }
   .conversation { padding-block: 24px; }
   .message { max-width: 94%; }
   .tool-list small { display: none; }
+  .device-overview-header { align-items: flex-start; flex-direction: column; }
 }

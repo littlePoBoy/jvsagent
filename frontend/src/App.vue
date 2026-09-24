@@ -3,7 +3,8 @@ import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import { readConversationId, streamChat } from './composables/useChatStream'
 import { fetchConversationHistory, fetchConversations } from './composables/useConversations'
-import type { ChatMessage, ConversationSummary, ToolCall } from './types'
+import { fetchDevices } from './composables/useDevices'
+import type { ChatMessage, ConversationSummary, DeviceListResponse, ToolCall } from './types'
 import { renderMarkdown } from './utils/renderMarkdown'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
@@ -15,6 +16,9 @@ const conversations = ref<ConversationSummary[]>([])
 const isStreaming = ref(false)
 const isLoadingHistory = ref(false)
 const isLoadingConversations = ref(false)
+const isLoadingDevices = ref(false)
+const deviceList = ref<DeviceListResponse | null>(null)
+const deviceError = ref('')
 const error = ref('')
 const conversationEl = ref<HTMLElement | null>(null)
 let activeRequest: AbortController | null = null
@@ -34,7 +38,10 @@ function scrollToLatest() {
 watch(() => messages.value.length, scrollToLatest)
 
 onBeforeUnmount(() => activeRequest?.abort())
-onMounted(loadConversations)
+onMounted(() => {
+  void loadConversations()
+  void loadDevices()
+})
 
 function toolLabel(name: string) {
   return name.replaceAll('_', ' ')
@@ -56,6 +63,18 @@ async function loadConversations() {
     error.value = requestError instanceof Error ? requestError.message : '加载会话列表失败'
   } finally {
     isLoadingConversations.value = false
+  }
+}
+
+async function loadDevices() {
+  isLoadingDevices.value = true
+  deviceError.value = ''
+  try {
+    deviceList.value = await fetchDevices(API_BASE_URL)
+  } catch (requestError) {
+    deviceError.value = requestError instanceof Error ? requestError.message : '查询设备列表失败'
+  } finally {
+    isLoadingDevices.value = false
   }
 }
 
@@ -236,6 +255,37 @@ async function sendMessage() {
               巡检所有设备
             </button>
           </div>
+          <section class="device-overview" aria-labelledby="device-overview-title">
+            <div class="device-overview-header">
+              <p id="device-overview-title" class="eyebrow">DEVICE OVERVIEW</p>
+              <button type="button" :disabled="isLoadingDevices" @click="loadDevices">
+                {{ isLoadingDevices ? '查询中…' : '查询设备列表' }}
+              </button>
+            </div>
+            <p v-if="deviceError" class="device-overview-error" role="alert">
+              {{ deviceError }}
+            </p>
+            <div v-else-if="deviceList" class="device-stats">
+              <div class="device-stat">
+                <strong>{{ deviceList.total }}</strong>
+                <span>设备总数</span>
+              </div>
+              <div class="device-stat online">
+                <strong>
+                  {{ deviceList.items.filter((device) => device.deviceState === 1).length }}
+                </strong>
+                <span>在线设备数</span>
+              </div>
+              <div class="device-stat offline">
+                <strong>
+                  {{ deviceList.items.filter((device) => device.deviceState === 0).length }}
+                </strong>
+                <span>离线设备数</span>
+              </div>
+            </div>
+            <p v-else-if="isLoadingDevices" class="device-overview-empty">正在查询设备…</p>
+            <p v-else class="device-overview-empty">点击“查询设备列表”查看设备状态。</p>
+          </section>
         </div>
 
         <article v-for="message in messages" :key="message.id" class="message" :class="message.role">
