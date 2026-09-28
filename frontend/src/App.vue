@@ -64,11 +64,7 @@
                             <p id="device-overview-title" class="eyebrow">
                                 DEVICE OVERVIEW
                             </p>
-                            <button
-                                type="button"
-                                :disabled="isLoadingDevices"
-                                @click="loadDevices"
-                            >
+                            <button type="button" :disabled="isLoadingDevices" @click="loadDevices">
                                 {{
                                     isLoadingDevices
                                         ? "查询中…"
@@ -76,11 +72,7 @@
                                 }}
                             </button>
                         </div>
-                        <p
-                            v-if="deviceError"
-                            class="device-overview-error"
-                            role="alert"
-                        >
+                        <p v-if="deviceError" class="device-overview-error" role="alert">
                             {{ deviceError }}
                         </p>
                         <div v-else-if="deviceList" class="device-stats">
@@ -111,10 +103,7 @@
                                 <span>离线设备数</span>
                             </div>
                         </div>
-                        <p
-                            v-else-if="isLoadingDevices"
-                            class="device-overview-empty"
-                        >
+                        <p v-else-if="isLoadingDevices" class="device-overview-empty">
                             正在查询设备…
                         </p>
                         <p v-else class="device-overview-empty">
@@ -122,35 +111,21 @@
                         </p>
                     </section>
 
-                    <section
-                        class="device-overview-line"
-                        aria-labelledby="device-overview-title"
-                    ></section>
+                    <section class="device-overview-line" aria-labelledby="device-overview-title"></section>
                     <p class="eyebrow">COMMAND CENTER</p>
                     <h2>需要处理哪台设备？</h2>
                     <p>查询状态、调整视频参数，或让 Agent 执行巡检。</p>
                     <div class="suggestions">
-                        <button
-                            type="button"
-                            @click="input = '查看 camera-001 的设备信息'"
-                        >
+                        <button type="button" @click="input = '查看 camera-001 的设备信息'">
                             查看 camera-001 状态
                         </button>
-                        <button
-                            type="button"
-                            @click="input = '巡检所有设备的在线状态'"
-                        >
+                        <button type="button" @click="input = '巡检所有设备的在线状态'">
                             巡检所有设备
                         </button>
                     </div>
                 </div>
 
-                <article
-                    v-for="message in messages"
-                    :key="message.id"
-                    class="message"
-                    :class="message.role"
-                >
+                <article v-for="message in messages" :key="message.id" class="message" :class="message.role">
                     <div class="message-meta">
                         {{ message.role === "user" ? "操作员" : "JVS Agent" }}
                     </div>
@@ -158,66 +133,34 @@
                         {{ message.content }}
                     </p>
                     <template v-else>
-                        <details
-                            v-if="message.reasoningContent"
-                            class="reasoning"
-                            open
-                        >
+                        <details v-if="message.reasoningContent" class="reasoning" open>
                             <summary>思考过程</summary>
                             <div class="reasoning-content">
                                 {{ message.reasoningContent }}
                             </div>
                         </details>
-                        <div
-                            v-if="message.images?.length"
-                            class="snapshot-list"
-                            aria-label="巡检快照"
-                        >
-                            <figure
-                                v-for="snapshot in message.images"
-                                :key="snapshot.toolCallId"
-                                class="snapshot"
-                            >
-                                <img
-                                    :src="snapshot.url"
-                                    :alt="`设备 ${snapshot.deviceSn || '未知'} 的巡检快照`"
-                                />
+                        <div v-if="message.images?.length" class="snapshot-list" aria-label="巡检快照">
+                            <figure v-for="snapshot in message.images" :key="snapshot.toolCallId" class="snapshot">
+                                <img :src="snapshot.url" :alt="`设备 ${snapshot.deviceSn || '未知'} 的巡检快照`"/>
                                 <figcaption>
                                     巡检快照<template v-if="snapshot.deviceSn">
-                                        · {{ snapshot.deviceSn }}</template
-                                    >
+                                        · {{ snapshot.deviceSn }}</template>
                                 </figcaption>
                             </figure>
                         </div>
-                        <ul
-                            v-if="message.tools?.length"
-                            class="tool-list"
-                            aria-label="工具调用状态"
-                        >
-                            <li
-                                v-for="tool in message.tools"
-                                :key="tool.id"
-                                :class="tool.status"
-                            >
+                        <ul v-if="message.tools?.length" class="tool-list" aria-label="工具调用状态">
+                            <li v-for="tool in message.tools" :key="tool.id" :class="tool.status">
                                 <span class="tool-status"></span>
                                 <span>{{ toolLabel(tool.name) }}</span>
-                                <small
-                                    >{{ statusLabel(tool.status)
-                                    }}<template v-if="tool.detail">
-                                        · {{ tool.detail }}</template
-                                    ></small
-                                >
+                                <small>{{ statusLabel(tool.status)}}
+                                    <template v-if="tool.detail">
+                                        · {{ tool.detail }}
+                                        </template>
+                                </small>
                             </li>
                         </ul>
-                        <div
-                            v-if="message.content"
-                            class="message-content markdown-body"
-                            v-html="renderMarkdown(message.content)"
-                        ></div>
-                        <p
-                            v-else-if="message.status === 'streaming'"
-                            class="typing"
-                        >
+                        <div v-if="message.content" class="message-content markdown-body" v-html="renderMarkdown(message.content)"></div>
+                        <p v-else-if="message.status === 'streaming'" class="typing">
                             正在生成回复
                         </p>
                     </template>
