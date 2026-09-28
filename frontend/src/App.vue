@@ -176,6 +176,7 @@
                     <div
                         v-if="mentionMenuVisible && mentionSuggestions"
                         id="device-mention-menu"
+                        ref="mentionMenuEl"
                         class="mention-menu"
                         role="listbox"
                         aria-label="设备 ID 联想"
@@ -300,6 +301,7 @@ const deviceError = ref("");
 const error = ref("");
 const conversationEl = ref<HTMLElement | null>(null);
 const chatInputEl = ref<HTMLTextAreaElement | null>(null);
+const mentionMenuEl = ref<HTMLElement | null>(null);
 const selectedMentionIndex = ref(0);
 const mentionMenuVisible = ref(true);
 const mentionSuggestions = computed(() =>
@@ -417,6 +419,15 @@ function moveMentionSelection(offset: number) {
     }
     selectedMentionIndex.value =
         (selectedMentionIndex.value + offset + count) % count;
+    nextTick(() => {
+        if (selectedMentionIndex.value === 0) {
+            mentionMenuEl.value?.scrollTo({ top: 0, behavior: "smooth" });
+            return;
+        }
+        mentionMenuEl.value
+            ?.querySelector<HTMLElement>(".mention-option.selected")
+            ?.scrollIntoView({ block: "nearest" });
+    });
 }
 
 function selectMention(device: DeviceListResponse["items"][number]) {

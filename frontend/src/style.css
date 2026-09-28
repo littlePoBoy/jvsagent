@@ -348,8 +348,12 @@ textarea::placeholder { color: #66807d; }
   bottom: calc(100% + 8px);
   left: 0;
   z-index: 10;
-  max-height: 250px;
-  overflow-y: auto;
+  max-height: min(50vh, 320px);
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+  scroll-padding-top: 34px;
   border: 1px solid #395354;
   background: #101c1d;
   box-shadow: 0 14px 34px rgba(0, 0, 0, .35);
@@ -381,6 +385,8 @@ textarea::placeholder { color: #66807d; }
   color: #c7d8d6;
   border: 0;
   background: transparent;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 34px;
   text-align: left;
 }
 .mention-option:hover,
