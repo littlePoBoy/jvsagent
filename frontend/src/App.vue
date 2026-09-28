@@ -148,6 +148,17 @@
                                 </figcaption>
                             </figure>
                         </div>
+                        <div
+                            v-if="message.videos?.length"
+                            class="video-list"
+                            aria-label="视频播放"
+                        >
+                            <VideoPlayer
+                                v-for="video in message.videos"
+                                :key="video.toolCallId"
+                                :video="video"
+                            />
+                        </div>
                         <ul v-if="message.tools?.length" class="tool-list" aria-label="工具调用状态">
                             <li v-for="tool in message.tools" :key="tool.id" :class="tool.status">
                                 <span class="tool-status"></span>
@@ -275,6 +286,7 @@ import {
     fetchConversations,
 } from "./composables/useConversations";
 import { fetchDevices } from "./composables/useDevices";
+import VideoPlayer from "./components/VideoPlayer.vue";
 import type {
     ChatMessage,
     ConversationSummary,
@@ -283,6 +295,7 @@ import type {
     ToolCall,
 } from "./types";
 import { getDeviceMentionSuggestions } from "./utils/deviceMentions";
+import { readVideoPlayer } from "./utils/videoPlayer";
 import { renderMarkdown } from "./utils/renderMarkdown";
 
 const API_BASE_URL =
@@ -346,6 +359,9 @@ onMounted(() => {
 function toolLabel(name: string) {
     if (name === "inspect_device_scene") {
         return "抓图并识别现场";
+    }
+    if (name === "video_player") {
+        return "播放视频";
     }
     return name.replaceAll("_", " ");
 }
@@ -556,6 +572,7 @@ async function sendMessage() {
         content: "",
         tools: [],
         images: [],
+        videos: [],
         status: "streaming",
     });
     messages.value.push(assistantMessage);
@@ -590,6 +607,11 @@ async function sendMessage() {
                     const snapshot = readSnapshotImage(data, id);
                     if (snapshot) {
                         assistantMessage.images?.push(snapshot);
+                    }
+                } else if (event === "video") {
+                    const video = readVideoPlayer(data, id);
+                    if (video) {
+                        assistantMessage.videos?.push(video);
                     }
                 } else if (event === "tool_complete" && tool) {
                     tool.status = "complete";

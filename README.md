@@ -343,10 +343,12 @@ GET /api/v1/conversations/{conversation_id}/history
 
 ## 下一步
 
-- [ ] 配置 `.env` 中的豆包 API Key
+- [x] 配置 `.env` 中的豆包 API Key
 - [x] 启动 Milvus（可用 Docker: `docker run -d -p 19530:19530 milvusdb/milvus`）
-- [ ] 修改 `app/agent/tools/_http.py`，对接真实的设备 API
+- [x] 修改 `app/agent/tools/_http.py`，对接真实的设备 API
 - [ ] 在 `knowledge/` 目录下添加更多知识库文档
 - [ ] 编写tools
 - [ ] 安全护栏：提示词注入
 - [ ] 可视化展示agent调用链，token，耗时等
+- [ ] 设备重启，固件升级，通过human-in-the-loop实现
+- [ ] 播放视频tool

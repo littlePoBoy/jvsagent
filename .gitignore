@@ -16,4 +16,8 @@ node_modules/
 
 knowledge
 
+.DS_Store
 
+websdk
+!frontend/public/websdk/
+!frontend/public/websdk/**

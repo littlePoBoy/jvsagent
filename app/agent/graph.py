@@ -186,14 +186,27 @@ async def stream_agent_events(
                     for message in messages:
                         if isinstance(message, ToolMessage):
                             artifact = getattr(message, "artifact", None)
-                            if isinstance(artifact, dict) and artifact.get("image_url"):
-                                yield {
-                                    "event": "snapshot",
-                                    "tool_name": message.name or "",
-                                    "tool_call_id": message.tool_call_id,
-                                    "device_sn": str(artifact.get("device_sn", "")),
-                                    "image_url": str(artifact["image_url"]),
-                                }
+                            if isinstance(artifact, dict):
+                                if artifact.get("image_url"):
+                                    yield {
+                                        "event": "snapshot",
+                                        "tool_name": message.name or "",
+                                        "tool_call_id": message.tool_call_id,
+                                        "device_sn": str(artifact.get("device_sn", "")),
+                                        "image_url": str(artifact["image_url"]),
+                                    }
+                                if artifact.get("play_url"):
+                                    yield {
+                                        "event": "video",
+                                        "tool_name": message.name or "",
+                                        "tool_call_id": message.tool_call_id,
+                                        "device_sn": str(artifact.get("device_sn", "")),
+                                        "mode": str(artifact.get("mode", "")),
+                                        "channel_id": artifact.get("channel_id"),
+                                        "play_url": str(artifact["play_url"]),
+                                        "start_time": artifact.get("start_time"),
+                                        "end_time": artifact.get("end_time"),
+                                    }
                             yield {
                                 "event": "tool_complete",
                                 "tool_name": message.name or "",

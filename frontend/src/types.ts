@@ -13,6 +13,39 @@ export interface SnapshotImage {
   toolCallId: string
 }
 
+export interface VideoPlayerRecord {
+  playUrl: string
+  mode: 'live' | 'playback'
+  deviceSn: string
+  channelId: number
+  startTime?: string
+  endTime?: string
+  toolCallId: string
+}
+
+export interface JWebPlayerOptions {
+  container: HTMLElement
+  prefixPath: string
+}
+
+export interface JWebPlayerInstance {
+  on(event: string, listener: (value?: unknown) => void): void
+  once(event: string, listener: (value?: unknown) => void): void
+  Play(options: { url: string; deviceName?: string }): Promise<void>
+  Stop(): void
+  Destroy(): Promise<void>
+}
+
+export type JWebPlayerConstructor = new (
+  options: JWebPlayerOptions,
+) => JWebPlayerInstance
+
+declare global {
+  interface Window {
+    JWebPlayer?: JWebPlayerConstructor
+  }
+}
+
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
@@ -20,6 +53,7 @@ export interface ChatMessage {
   reasoningContent?: string
   tools?: ToolCall[]
   images?: SnapshotImage[]
+  videos?: VideoPlayerRecord[]
   status?: 'streaming' | 'complete' | 'error'
 }
 

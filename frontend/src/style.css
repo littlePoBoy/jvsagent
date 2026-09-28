@@ -297,6 +297,36 @@ h1 { margin: 2px 0 0; font-size: 18px; letter-spacing: -.04em; }
   border-top: 1px solid #243a3b;
   font-size: 11px;
 }
+.video-list { display: grid; gap: 12px; margin-top: 14px; }
+.video-player-card {
+  max-width: 680px;
+  overflow: hidden;
+  border: 1px solid #395354;
+  background: #071011;
+}
+.video-player-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 11px;
+  color: #b4c5c3;
+  border-bottom: 1px solid #243a3b;
+  font-size: 11px;
+}
+.video-player-header strong { color: #8ce5c9; }
+.video-player-header span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-player-container {
+  width: 100%;
+  min-height: 320px;
+  background: #030606;
+}
+.video-player-error {
+  margin: 0;
+  padding: 10px 11px;
+  color: #f18d7a;
+  border-top: 1px solid #243a3b;
+  font-size: 11px;
+}
 .tool-list { margin: 12px 0 0; padding: 0; list-style: none; border-left: 2px solid #365051; }
 .tool-list li {
   display: grid;

@@ -30,6 +30,7 @@ class ChatStreamEvent(BaseModel):
         "tool_complete",
         "tool_error",
         "snapshot",
+        "video",
         "done",
         "error",
     ]
@@ -40,6 +41,11 @@ class ChatStreamEvent(BaseModel):
     tool_call_id: str | None = None
     device_sn: str | None = None
     image_url: str | None = None
+    mode: str | None = None
+    play_url: str | None = None
+    channel_id: int | None = None
+    start_time: str | None = None
+    end_time: str | None = None
     reply: str | None = None
     tool_calls: list[str] | None = None
     error: str | None = None
