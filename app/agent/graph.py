@@ -185,6 +185,15 @@ async def stream_agent_events(
                 elif node_name == "tools":
                     for message in messages:
                         if isinstance(message, ToolMessage):
+                            artifact = getattr(message, "artifact", None)
+                            if isinstance(artifact, dict) and artifact.get("image_url"):
+                                yield {
+                                    "event": "snapshot",
+                                    "tool_name": message.name or "",
+                                    "tool_call_id": message.tool_call_id,
+                                    "device_sn": str(artifact.get("device_sn", "")),
+                                    "image_url": str(artifact["image_url"]),
+                                }
                             yield {
                                 "event": "tool_complete",
                                 "tool_name": message.name or "",

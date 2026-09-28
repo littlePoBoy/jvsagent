@@ -7,12 +7,19 @@ export interface ToolCall {
   detail?: string
 }
 
+export interface SnapshotImage {
+  url: string
+  deviceSn: string
+  toolCallId: string
+}
+
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
   reasoningContent?: string
   tools?: ToolCall[]
+  images?: SnapshotImage[]
   status?: 'streaming' | 'complete' | 'error'
 }
 

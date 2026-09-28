@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { readConversationId, streamChat } from './composables/useChatStream'
 import { fetchConversationHistory, fetchConversations } from './composables/useConversations'
 import { fetchDevices } from './composables/useDevices'
-import type { ChatMessage, ConversationSummary, DeviceListResponse, ToolCall } from './types'
+import type { ChatMessage, ConversationSummary, DeviceListResponse, SnapshotImage, ToolCall } from './types'
 import { getDeviceMentionSuggestions } from './utils/deviceMentions'
 import { renderMarkdown } from './utils/renderMarkdown'
 
@@ -61,7 +61,28 @@ onMounted(() => {
 })
 
 function toolLabel(name: string) {
+  if (name === 'inspect_device_scene') {
+    return '抓图并识别现场'
+  }
   return name.replaceAll('_', ' ')
+}
+
+function readSnapshotImage(data: Record<string, unknown>, toolCallId: string): SnapshotImage | null {
+  const url = String(data.image_url ?? '').trim()
+  try {
+    const parsedUrl = new URL(url)
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      return null
+    }
+  } catch {
+    return null
+  }
+
+  return {
+    url,
+    deviceSn: String(data.device_sn ?? ''),
+    toolCallId,
+  }
 }
 
 function statusLabel(status: ToolCall['status']) {
@@ -218,6 +239,7 @@ async function sendMessage() {
     role: 'assistant',
     content: '',
     tools: [],
+    images: [],
     status: 'streaming',
   })
   messages.value.push(assistantMessage)
@@ -245,6 +267,11 @@ async function sendMessage() {
             name: String(data.tool_name ?? 'unknown_tool'),
             status: 'running',
           })
+        } else if (event === 'snapshot') {
+          const snapshot = readSnapshotImage(data, id)
+          if (snapshot) {
+            assistantMessage.images?.push(snapshot)
+          }
         } else if (event === 'tool_complete' && tool) {
           tool.status = 'complete'
           tool.detail = String(data.content ?? '')
@@ -380,6 +407,17 @@ async function sendMessage() {
               <summary>思考过程</summary>
               <div class="reasoning-content">{{ message.reasoningContent }}</div>
             </details>
+            <div v-if="message.images?.length" class="snapshot-list" aria-label="巡检快照">
+              <figure v-for="snapshot in message.images" :key="snapshot.toolCallId" class="snapshot">
+                <img
+                  :src="snapshot.url"
+                  :alt="`设备 ${snapshot.deviceSn || '未知'} 的巡检快照`"
+                />
+                <figcaption>
+                  巡检快照<template v-if="snapshot.deviceSn"> · {{ snapshot.deviceSn }}</template>
+                </figcaption>
+              </figure>
+            </div>
             <ul v-if="message.tools?.length" class="tool-list" aria-label="工具调用状态">
               <li v-for="tool in message.tools" :key="tool.id" :class="tool.status">
                 <span class="tool-status"></span>

@@ -29,6 +29,7 @@ class ChatStreamEvent(BaseModel):
         "tool_start",
         "tool_complete",
         "tool_error",
+        "snapshot",
         "done",
         "error",
     ]
@@ -37,6 +38,8 @@ class ChatStreamEvent(BaseModel):
     reasoning_content: str | None = None
     tool_name: str | None = None
     tool_call_id: str | None = None
+    device_sn: str | None = None
+    image_url: str | None = None
     reply: str | None = None
     tool_calls: list[str] | None = None
     error: str | None = None

@@ -31,7 +31,7 @@ class FakeStreamingAgent:
                             content="",
                             tool_calls=[
                                 {
-                                    "name": "get_device_info",
+                                    "name": "inspect_device_scene",
                                     "args": {"device_id": "camera-001"},
                                     "id": "call-1",
                                 }
@@ -47,9 +47,13 @@ class FakeStreamingAgent:
                 "tools": {
                     "messages": [
                         ToolMessage(
-                            content="设备在线",
+                            content="画面中是一条空旷的走廊。",
                             tool_call_id="call-1",
-                            name="get_device_info",
+                            name="inspect_device_scene",
+                            artifact={
+                                "device_sn": "camera-001",
+                                "image_url": "https://snapshot.example.com/camera-001",
+                            },
                         )
                     ]
                 }
@@ -121,7 +125,7 @@ def parse_sse_events(body: str) -> list[tuple[str, dict]]:
 
 
 class TestChatStream:
-    def test_streams_text_tool_lifecycle_and_saves_final_reply(self):
+    def test_streams_text_snapshot_and_tool_lifecycle(self):
         old_store = conversation_store._conversations
         conversation_store._conversations = ConversationStore()._conversations
         conversation_store._conversations["test"] = Conversation("test")
@@ -141,17 +145,27 @@ class TestChatStream:
                     "tool_start",
                     {
                         "conversation_id": "test",
-                        "tool_name": "get_device_info",
+                        "tool_name": "inspect_device_scene",
                         "tool_call_id": "call-1",
+                    },
+                ),
+                (
+                    "snapshot",
+                    {
+                        "conversation_id": "test",
+                        "tool_name": "inspect_device_scene",
+                        "tool_call_id": "call-1",
+                        "device_sn": "camera-001",
+                        "image_url": "https://snapshot.example.com/camera-001",
                     },
                 ),
                 (
                     "tool_complete",
                     {
                         "conversation_id": "test",
-                        "tool_name": "get_device_info",
+                        "tool_name": "inspect_device_scene",
                         "tool_call_id": "call-1",
-                        "content": "设备在线",
+                        "content": "画面中是一条空旷的走廊。",
                     },
                 ),
                 ("text", {"conversation_id": "test", "content": "完成"}),
@@ -160,7 +174,7 @@ class TestChatStream:
                     {
                         "conversation_id": "test",
                         "reply": "正在完成",
-                        "tool_calls": ["get_device_info"],
+                        "tool_calls": ["inspect_device_scene"],
                     },
                 ),
             ]
