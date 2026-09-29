@@ -120,10 +120,36 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 }
 
 .sidebar-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 20px);
   margin: 0 10px 8px;
+  padding: 4px 6px;
   color: #8c8c8c;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   font-size: 12px;
   font-weight: 500;
+  text-align: left;
+}
+
+.sidebar-label:hover {
+  color: #5d5d5d;
+  background: #ececec;
+}
+
+.conversation-history-toggle-icon {
+  display: inline-block;
+  font-size: 14px;
+  line-height: 1;
+  transition: transform 300ms ease;
+}
+
+.conversation-history-toggle-icon.expanded {
+    margin-top: 2px;
+    transform: rotate(90deg);
 }
 
 .empty-conversations {

@@ -16,25 +16,46 @@
             </div>
 
             <nav class="conversation-nav" aria-label="历史会话">
-                <p class="sidebar-label">历史会话</p>
-                <p v-if="isLoadingConversations" class="empty-conversations">
-                    正在加载…
-                </p>
-                <p v-else-if="conversations.length === 0" class="empty-conversations">
-                    暂无历史会话
-                </p>
                 <button
-                    v-for="conversation in conversations"
-                    :key="conversation.conversation_id"
                     type="button"
-                    class="conversation-item"
-                    :class="{active: conversation.conversation_id === conversationId,}"
-                    :aria-current="conversation.conversation_id === conversationId ? 'true' : undefined"
-                    :disabled="isStreaming || isLoadingHistory"
-                    @click="selectConversation(conversation.conversation_id)"
+                    class="sidebar-label conversation-history-toggle"
+                    aria-controls="conversation-history-list"
+                    :aria-expanded="isConversationHistoryExpanded"
+                    @click="toggleConversationHistory"
                 >
-                    {{ conversation.title }}
+                    <span>历史会话</span>
+                    <span
+                        class="conversation-history-toggle-icon"
+                        :class="{ expanded: isConversationHistoryExpanded }"
+                        aria-hidden="true"
+                    >
+                        &gt;
+                    </span>
                 </button>
+                <div
+                    v-show="isConversationHistoryExpanded"
+                    id="conversation-history-list"
+                    class="conversation-history-list"
+                >
+                    <p v-if="isLoadingConversations" class="empty-conversations">
+                        正在加载…
+                    </p>
+                    <p v-else-if="conversations.length === 0" class="empty-conversations">
+                        暂无历史会话
+                    </p>
+                    <button
+                        v-for="conversation in conversations"
+                        :key="conversation.conversation_id"
+                        type="button"
+                        class="conversation-item"
+                        :class="{active: conversation.conversation_id === conversationId,}"
+                        :aria-current="conversation.conversation_id === conversationId ? 'true' : undefined"
+                        :disabled="isStreaming || isLoadingHistory"
+                        @click="selectConversation(conversation.conversation_id)"
+                    >
+                        {{ conversation.title }}
+                    </button>
+                </div>
             </nav>
         </aside>
 
@@ -271,6 +292,7 @@ const input = ref("");
 const messages = ref<ChatMessage[]>([]);
 const conversationId = ref<string | null>(null);
 const conversations = ref<ConversationSummary[]>([]);
+const isConversationHistoryExpanded = ref(true);
 const isStreaming = ref(false);
 const isLoadingHistory = ref(false);
 const isLoadingConversations = ref(false);
@@ -293,6 +315,10 @@ const mentionDevices = computed(
 );
 let activeRequest: AbortController | null = null;
 let scrollScheduled = false;
+
+function toggleConversationHistory() {
+    isConversationHistoryExpanded.value = !isConversationHistoryExpanded.value;
+}
 
 function scrollToLatest() {
     if (scrollScheduled) {
