@@ -106,11 +106,8 @@ onBeforeUnmount(() => {
                 {{ video.deviceSn || "未知设备" }} · 通道 {{ video.channelId }}
             </span>
         </header>
-        <div
-            ref="containerEl"
-            class="video-player-container"
-            aria-label="视频播放画面"
-        ></div>
+        <div ref="containerEl" class="video-player-container" aria-label="视频播放画面">
+        </div>
         <p v-if="errorMessage" class="video-player-error" role="alert">
             {{ errorMessage }}
         </p>

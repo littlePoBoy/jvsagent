@@ -255,8 +255,7 @@ import { getDeviceMentionSuggestions } from "./utils/deviceMentions";
 import { readVideoPlayer } from "./utils/videoPlayer";
 import { renderMarkdown } from "./utils/renderMarkdown";
 
-const API_BASE_URL =
-    import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 const input = ref("");
 const messages = ref<ChatMessage[]>([]);

@@ -20,8 +20,7 @@ export function readVideoPlayer(
     playUrl,
     mode,
     deviceSn: String(data.device_sn ?? ''),
-    channelId:
-      Number.isInteger(channelValue) && channelValue >= 0 ? channelValue : 0,
+    channelId: Number.isInteger(channelValue) && channelValue >= 0 ? channelValue : 0,
     startTime: String(data.start_time ?? '') || undefined,
     endTime: String(data.end_time ?? '') || undefined,
     toolCallId,

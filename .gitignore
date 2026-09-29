@@ -21,3 +21,6 @@ knowledge
 websdk
 !frontend/public/websdk/
 !frontend/public/websdk/**
+
+frontend/dist
+frontend/node_modules
