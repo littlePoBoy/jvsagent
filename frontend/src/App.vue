@@ -19,10 +19,7 @@
                 <p v-if="isLoadingConversations" class="empty-conversations">
                     正在加载…
                 </p>
-                <p
-                    v-else-if="conversations.length === 0"
-                    class="empty-conversations"
-                >
+                <p v-else-if="conversations.length === 0" class="empty-conversations">
                     暂无历史会话
                 </p>
                 <button
@@ -30,14 +27,8 @@
                     :key="conversation.conversation_id"
                     type="button"
                     class="conversation-item"
-                    :class="{
-                        active: conversation.conversation_id === conversationId,
-                    }"
-                    :aria-current="
-                        conversation.conversation_id === conversationId
-                            ? 'true'
-                            : undefined
-                    "
+                    :class="{active: conversation.conversation_id === conversationId,}"
+                    :aria-current="conversation.conversation_id === conversationId ? 'true' : undefined"
                     :disabled="isStreaming || isLoadingHistory"
                     @click="selectConversation(conversation.conversation_id)"
                 >
@@ -49,8 +40,8 @@
         <div class="chat-panel">
             <header class="topbar">
                 <p class="connection" :class="{ active: !isStreaming }">
-                    <span></span
-                    >{{ isStreaming ? "Agent 处理中" : "服务已连接" }}
+                    <span></span>
+                    {{ isStreaming ? "Agent 处理中" : "服务已连接" }}
                 </p>
             </header>
 
@@ -65,11 +56,7 @@
                                 DEVICE OVERVIEW
                             </p>
                             <button type="button" :disabled="isLoadingDevices" @click="loadDevices">
-                                {{
-                                    isLoadingDevices
-                                        ? "查询中…"
-                                        : "查询设备列表"
-                                }}
+                                {{isLoadingDevices ? "查询中…" : "查询设备列表"}}
                             </button>
                         </div>
                         <p v-if="deviceError" class="device-overview-error" role="alert">
@@ -148,16 +135,8 @@
                                 </figcaption>
                             </figure>
                         </div>
-                        <div
-                            v-if="message.videos?.length"
-                            class="video-list"
-                            aria-label="视频播放"
-                        >
-                            <VideoPlayer
-                                v-for="video in message.videos"
-                                :key="video.toolCallId"
-                                :video="video"
-                            />
+                        <div v-if="message.videos?.length" class="video-list" aria-label="视频播放">
+                            <VideoPlayer v-for="video in message.videos" :key="video.toolCallId" :video="video"/>
                         </div>
                         <ul v-if="message.tools?.length" class="tool-list" aria-label="工具调用状态">
                             <li v-for="tool in message.tools" :key="tool.id" :class="tool.status">
@@ -166,7 +145,7 @@
                                 <small>{{ statusLabel(tool.status)}}
                                     <template v-if="tool.detail">
                                         · {{ tool.detail }}
-                                        </template>
+                                    </template>
                                 </small>
                             </li>
                         </ul>
@@ -181,9 +160,7 @@
             <footer class="composer">
                 <p v-if="error" class="error" role="alert">{{ error }}</p>
                 <form @submit.prevent="sendMessage">
-                    <label class="sr-only" for="chat-input"
-                        >输入给 Agent 的消息</label
-                    >
+                    <label class="sr-only" for="chat-input">输入给 Agent 的消息</label>
                     <div
                         v-if="mentionMenuVisible && mentionSuggestions"
                         id="device-mention-menu"
@@ -192,28 +169,17 @@
                         role="listbox"
                         aria-label="设备 ID 联想"
                     >
-                        <p
-                            v-if="isLoadingDevices && !deviceList"
-                            class="mention-empty"
-                        >
+                        <p v-if="isLoadingDevices && !deviceList" class="mention-empty">
                             正在加载设备…
                         </p>
-                        <p
-                            v-else-if="mentionDevices.length === 0"
-                            class="mention-empty"
-                        >
+                        <p v-else-if="mentionDevices.length === 0" class="mention-empty">
                             {{ deviceError || "没有匹配的设备 ID" }}
                         </p>
                         <template v-else>
-                            <section
-                                v-for="group in mentionSuggestions.groups"
-                                :key="group.label"
-                            >
-                                <p
-                                    class="mention-group"
-                                    :class="{ online: group.online }"
-                                >
-                                    <span></span>{{ group.label }}
+                            <section v-for="group in mentionSuggestions.groups" :key="group.label">
+                                <p class="mention-group" :class="{ online: group.online }">
+                                    <span></span>
+                                    {{ group.label }}
                                 </p>
                                 <button
                                     v-for="device in group.devices"
@@ -240,26 +206,17 @@
                             </section>
                         </template>
                     </div>
-                    <textarea
-                        id="chat-input"
-                        ref="chatInputEl"
+                    <textarea id="chat-input" ref="chatInputEl"
                         v-model="input"
                         :disabled="isStreaming || isLoadingHistory"
-                        :aria-expanded="
-                            mentionMenuVisible && Boolean(mentionSuggestions)
-                        "
+                        :aria-expanded="mentionMenuVisible && Boolean(mentionSuggestions)"
                         aria-controls="device-mention-menu"
                         placeholder="输入设备操作或问题…（输入 @ 可选择设备）"
                         rows="1"
                         @blur="closeMentionMenu"
                         @keydown="handleComposerKeydown"
                     ></textarea>
-                    <button
-                        type="submit"
-                        :disabled="
-                            isStreaming || isLoadingHistory || !input.trim()
-                        "
-                    >
+                    <button type="submit" :disabled=" isStreaming || isLoadingHistory || !input.trim()">
                         {{ isStreaming ? "处理中" : "发送" }}
                     </button>
                 </form>
