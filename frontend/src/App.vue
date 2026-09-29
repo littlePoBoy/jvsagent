@@ -9,7 +9,8 @@
                         <h1>JVS Agent</h1>
                     </div>
                 </div>
-                <button type="button" class="new-conversation" :disabled="isStreaming" @click="startNewConversation" >
+                <button type="button" class="new-conversation" :disabled="isStreaming" @click="startNewConversation">
+                    <span aria-hidden="true">＋</span>
                     新建会话
                 </button>
             </div>
@@ -39,6 +40,10 @@
 
         <div class="chat-panel">
             <header class="topbar">
+                <div class="model-name">
+                    <span class="model-mark">J</span>
+                    <span>JVS Agent</span>
+                </div>
                 <p class="connection" :class="{ active: !isStreaming }">
                     <span></span>
                     {{ isStreaming ? "Agent 处理中" : "服务已连接" }}
@@ -216,11 +221,16 @@
                         @blur="closeMentionMenu"
                         @keydown="handleComposerKeydown"
                     ></textarea>
-                    <button type="submit" :disabled=" isStreaming || isLoadingHistory || !input.trim()">
-                        {{ isStreaming ? "处理中" : "发送" }}
+                    <button
+                        type="submit"
+                        class="send-button"
+                        :disabled="isStreaming || isLoadingHistory || !input.trim()"
+                        :aria-label="isStreaming ? '处理中' : '发送消息'"
+                    >
+                        <span aria-hidden="true">↑</span>
                     </button>
                 </form>
-                <p class="composer-hint">Enter 发送 · Shift + Enter 换行</p>
+                <p class="composer-hint">JVS Agent 也可能会出错，请核查重要信息。</p>
             </footer>
         </div>
     </main>
