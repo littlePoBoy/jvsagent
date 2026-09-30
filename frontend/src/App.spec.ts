@@ -176,6 +176,56 @@ describe('设备 @ 联想', () => {
     expect(input!.value).toBe('@大厅摄像头 ')
     app.unmount()
   })
+
+  it('定时任务输入框支持相同的设备 @ 联想和回车提交', async () => {
+    vi.mocked(fetchDevices).mockResolvedValue({
+      total: 1,
+      page: 1,
+      items: [
+        {
+          deviceSn: 'camera-001',
+          deviceName: '大厅摄像头',
+          deviceState: 1,
+        },
+      ],
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(App)
+    app.mount(root)
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    root.querySelector<HTMLButtonElement>('.sidebar-menu-item')?.click()
+    await nextTick()
+
+    const input = root.querySelector<HTMLTextAreaElement>('#scheduled-task-input')
+    expect(input?.placeholder).toBe('安排任务')
+
+    input!.value = '@'
+    input!.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+
+    const option = root.querySelector<HTMLButtonElement>('.mention-option')
+    expect(option?.textContent?.replace(/\s+/g, ' ').trim()).toBe('大厅摄像头 SN：camera-001')
+
+    option?.click()
+    await nextTick()
+    expect(input!.value).toBe('@大厅摄像头 ')
+
+    input!.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    }))
+    await nextTick()
+
+    expect(root.querySelector('.task-item')?.textContent).toContain('@大厅摄像头')
+    expect(input!.value).toBe('')
+    app.unmount()
+  })
 })
 
 describe('定时任务', () => {

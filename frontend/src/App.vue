@@ -242,77 +242,33 @@
 
             <footer class="composer">
                 <p v-if="error" class="error" role="alert">{{ error }}</p>
-                <form @submit.prevent="sendMessage">
-                    <label class="sr-only" for="chat-input">输入给 Agent 的消息</label>
-                    <div
-                        v-if="mentionMenuVisible && mentionSuggestions"
-                        id="device-mention-menu"
-                        ref="mentionMenuEl"
-                        class="mention-menu"
-                        role="listbox"
-                        aria-label="设备联想"
-                    >
-                        <p v-if="isLoadingDevices && !deviceList" class="mention-empty">
-                            正在加载设备…
-                        </p>
-                        <p v-else-if="mentionDevices.length === 0" class="mention-empty">
-                            {{ deviceError || "没有匹配的设备" }}
-                        </p>
-                        <template v-else>
-                            <section v-for="group in mentionSuggestions.groups" :key="group.label">
-                                <p class="mention-group" :class="{ online: group.online }">
-                                    <span></span>
-                                    {{ group.label }}
-                                </p>
-                                <button
-                                    v-for="device in group.devices"
-                                    :id="`mention-option-${mentionOptionIndex(device)}`"
-                                    :key="String(device.deviceSn)"
-                                    type="button" role="option" class="mention-option"
-                                    :class="{selected:mentionDevices[selectedMentionIndex] === device,}"
-                                    :aria-selected="mentionDevices[selectedMentionIndex] === device"
-                                    @mousedown.prevent
-                                    @click="selectMention(device)">
-                                    <span class="mention-device-name">
-                                        {{ device.deviceName || device.deviceSn }}
-                                    </span>
-                                    <span class="mention-device-sn">
-                                        SN：{{ device.deviceSn }}
-                                    </span>
-                                </button>
-                            </section>
-                        </template>
-                    </div>
-                    <textarea id="chat-input" ref="chatInputEl"
-                        v-model="input"
-                        :disabled="isStreaming || isLoadingHistory"
-                        :aria-expanded="mentionMenuVisible && Boolean(mentionSuggestions)"
-                        aria-controls="device-mention-menu"
-                        placeholder="输入设备操作或问题…（输入 @ 可选择设备）"
-                        rows="1"
-                        @blur="closeMentionMenu"
-                        @keydown="handleComposerKeydown"
-                    ></textarea>
-                    <button
-                        type="submit"
-                        class="send-button"
-                        :disabled="isStreaming || isLoadingHistory || !input.trim()"
-                        :aria-label="isStreaming ? '处理中' : '发送消息'"
-                    >
-                        <span aria-hidden="true">↑</span>
-                    </button>
-                </form>
+                <AgentComposer
+                    v-model="input"
+                    input-id="chat-input"
+                    label="输入给 Agent 的消息"
+                    placeholder="输入设备操作或问题…（输入 @ 可选择设备）"
+                    :submit-label="isStreaming ? '处理中' : '发送消息'"
+                    :device-list="deviceList"
+                    :is-loading-devices="isLoadingDevices"
+                    :device-error="deviceError"
+                    :disabled="isStreaming || isLoadingHistory"
+                    @submit="sendMessage"
+                />
                 <p class="composer-hint">JVS Agent 也可能会出错，请核查重要信息。</p>
             </footer>
         </div>
 
-        <ScheduledTasks v-else />
+        <ScheduledTasks
+            v-else
+            :device-list="deviceList"
+            :is-loading-devices="isLoadingDevices"
+            :device-error="deviceError"
+        />
     </main>
 </template>
 
 <script setup lang="ts">
 import {
-    computed,
     nextTick,
     onBeforeUnmount,
     onMounted,
@@ -331,6 +287,7 @@ import {
     fetchConversations,
 } from "./composables/useConversations";
 import { fetchDevices } from "./composables/useDevices";
+import AgentComposer from "./components/AgentComposer.vue";
 import ScheduledTasks from "./components/ScheduledTasks.vue";
 import VideoPlayer from "./components/VideoPlayer.vue";
 import type {
@@ -342,7 +299,6 @@ import type {
     StreamEvent,
     ToolCall,
 } from "./types";
-import { getDeviceMentionSuggestions } from "./utils/deviceMentions";
 import { readVideoPlayer } from "./utils/videoPlayer";
 import { renderMarkdown } from "./utils/renderMarkdown";
 
@@ -362,18 +318,6 @@ const deviceList = ref<DeviceListResponse | null>(null);
 const deviceError = ref("");
 const error = ref("");
 const conversationEl = ref<HTMLElement | null>(null);
-const chatInputEl = ref<HTMLTextAreaElement | null>(null);
-const mentionMenuEl = ref<HTMLElement | null>(null);
-const selectedMentionIndex = ref(0);
-const mentionMenuVisible = ref(true);
-const mentionSuggestions = computed(() =>
-    getDeviceMentionSuggestions(input.value, deviceList.value?.items ?? []),
-);
-const mentionDevices = computed(
-    () =>
-        mentionSuggestions.value?.groups.flatMap((group) => group.devices) ??
-        [],
-);
 let activeRequest: AbortController | null = null;
 let scrollScheduled = false;
 
@@ -399,14 +343,6 @@ function scrollToLatest() {
 }
 
 watch(() => messages.value.length, scrollToLatest);
-watch(mentionSuggestions, (suggestions) => {
-    mentionMenuVisible.value = true;
-    selectedMentionIndex.value = 0;
-    if (suggestions && !deviceList.value && !isLoadingDevices.value) {
-        void loadDevices();
-    }
-});
-
 onBeforeUnmount(() => activeRequest?.abort());
 onMounted(() => {
     void loadConversations();
@@ -555,93 +491,6 @@ async function loadDevices() {
                 : "查询设备列表失败";
     } finally {
         isLoadingDevices.value = false;
-    }
-}
-
-function mentionOptionIndex(device: DeviceListResponse["items"][number]) {
-    return mentionDevices.value.indexOf(device);
-}
-
-function moveMentionSelection(offset: number) {
-    const count = mentionDevices.value.length;
-    if (count === 0) {
-        return;
-    }
-    selectedMentionIndex.value =
-        (selectedMentionIndex.value + offset + count) % count;
-    nextTick(() => {
-        if (selectedMentionIndex.value === 0) {
-            mentionMenuEl.value?.scrollTo({ top: 0, behavior: "smooth" });
-            return;
-        }
-        mentionMenuEl.value
-            ?.querySelector<HTMLElement>(".mention-option.selected")
-            ?.scrollIntoView({ block: "nearest" });
-    });
-}
-
-function selectMention(device: DeviceListResponse["items"][number]) {
-    const suggestions = mentionSuggestions.value;
-    if (!suggestions) {
-        return;
-    }
-
-    const deviceSn = String(device.deviceSn ?? "").trim();
-    const deviceName =
-        String(device.deviceName ?? "").trim() || deviceSn;
-    if (!deviceName) {
-        return;
-    }
-
-    input.value = `${input.value.slice(0, suggestions.start)}@${deviceName} `;
-    mentionMenuVisible.value = false;
-    nextTick(() => {
-        chatInputEl.value?.focus();
-        chatInputEl.value?.setSelectionRange(
-            input.value.length,
-            input.value.length,
-        );
-    });
-}
-
-function handleComposerKeydown(event: KeyboardEvent) {
-    const suggestions = mentionSuggestions.value;
-    const canSelect =
-        mentionMenuVisible.value && mentionDevices.value.length > 0;
-
-    if (event.key === "Escape" && suggestions) {
-        event.preventDefault();
-        mentionMenuVisible.value = false;
-        return;
-    }
-    if (canSelect && event.key === "ArrowDown") {
-        event.preventDefault();
-        moveMentionSelection(1);
-        return;
-    }
-    if (canSelect && event.key === "ArrowUp") {
-        event.preventDefault();
-        moveMentionSelection(-1);
-        return;
-    }
-    if (
-        canSelect &&
-        (event.key === "Enter" || event.key === "Tab") &&
-        !event.shiftKey
-    ) {
-        event.preventDefault();
-        selectMention(mentionDevices.value[selectedMentionIndex.value]);
-        return;
-    }
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        sendMessage();
-    }
-}
-
-function closeMentionMenu() {
-    if (mentionSuggestions.value) {
-        mentionMenuVisible.value = false;
     }
 }
 

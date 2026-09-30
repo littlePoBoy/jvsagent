@@ -970,26 +970,9 @@ textarea::placeholder { color: #8c8c8c; }
   cursor: pointer;
 }
 
-.task-composer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 58px;
-  margin-top: 28px;
-  padding: 9px 10px 9px 12px;
-  border: 1px solid #dedede;
-  border-radius: 30px;
-  background: #ffffff;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, .04);
-}
+.task-composer-shell { margin-top: 28px; }
 
-.task-composer:focus-within {
-  border-color: #b8b8b8;
-  box-shadow: 0 0 0 3px rgba(0, 0, 0, .04);
-}
-
-.task-composer-plus,
-.task-send-button {
+.task-composer-plus {
   display: grid;
   flex: 0 0 auto;
   width: 36px;
@@ -1008,26 +991,6 @@ textarea::placeholder { color: #8c8c8c; }
 }
 
 .task-composer-plus:hover { background: #f0f0f0; }
-
-.task-composer textarea {
-  min-height: 36px;
-  max-height: 120px;
-  padding: 5px 15px;
-  font-size: 16px;
-  line-height: 24px;
-}
-
-.task-send-button {
-  color: #ffffff;
-  background: #0d0d0d;
-  font-size: 20px;
-}
-
-.task-send-button:disabled {
-  color: #b1b1b1;
-  background: #e8e8e8;
-  opacity: 1;
-}
 
 .task-feedback {
   margin: 10px 4px 0;

@@ -16,7 +16,7 @@
                 </label> -->
             </header>
 
-            <form class="task-composer" @submit.prevent="createTask">
+            <div class="composer task-composer-shell">
                 <!-- <button
                     type="button"
                     class="task-composer-plus"
@@ -25,24 +25,20 @@
                 >
                     ＋
                 </button> -->
-                <label class="sr-only" for="scheduled-task-input">安排任务</label>
-                <textarea
-                    id="scheduled-task-input"
-                    ref="taskInputEl"
+                <AgentComposer
+                    ref="taskComposer"
+                    class="task-composer"
                     v-model="draft"
-                    rows="1"
+                    input-id="scheduled-task-input"
+                    label="安排任务"
                     placeholder="安排任务"
-                    @keydown.enter.exact.prevent="createTask"
-                ></textarea>
-                <button
-                    type="submit"
-                    class="task-send-button"
-                    :disabled="!draft.trim()"
-                    aria-label="创建定时任务"
-                >
-                    ↑
-                </button>
-            </form>
+                    submit-label="创建定时任务"
+                    :device-list="props.deviceList"
+                    :is-loading-devices="props.isLoadingDevices"
+                    :device-error="props.deviceError"
+                    @submit="createTask"
+                />
+            </div>
 
             <p v-if="feedback" class="task-feedback" role="status">{{ feedback }}</p>
 
@@ -119,7 +115,16 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 
-import type { ScheduledTask, TaskFilter } from '../types'
+import AgentComposer from './AgentComposer.vue'
+import type { DeviceListResponse, ScheduledTask, TaskFilter } from '../types'
+
+interface Props {
+    deviceList: DeviceListResponse | null
+    isLoadingDevices: boolean
+    deviceError: string
+}
+
+const props = defineProps<Props>()
 
 const STORAGE_KEY = 'jvs-agent-scheduled-tasks'
 
@@ -127,7 +132,7 @@ const draft = ref('')
 const feedback = ref('')
 const filter = ref<TaskFilter>('active')
 const isRecommendationsExpanded = ref(true)
-const taskInputEl = ref<HTMLTextAreaElement | null>(null)
+const taskComposer = ref<InstanceType<typeof AgentComposer> | null>(null)
 const tasks = ref<ScheduledTask[]>(readTasks())
 
 const recommendations = [
@@ -190,8 +195,7 @@ function useRecommendation(recommendation: (typeof recommendations)[number]) {
     draft.value = recommendation.prompt
     feedback.value = ''
     nextTick(() => {
-        taskInputEl.value?.focus()
-        taskInputEl.value?.setSelectionRange(draft.value.length, draft.value.length)
+        taskComposer.value?.focusAtEnd()
     })
 }
 
