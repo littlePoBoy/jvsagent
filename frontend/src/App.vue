@@ -252,22 +252,11 @@
                                     v-for="device in group.devices"
                                     :id="`mention-option-${mentionOptionIndex(device)}`"
                                     :key="String(device.deviceSn)"
-                                    type="button"
-                                    role="option"
-                                    class="mention-option"
-                                    :class="{
-                                        selected:
-                                            mentionDevices[
-                                                selectedMentionIndex
-                                            ] === device,
-                                    }"
-                                    :aria-selected="
-                                        mentionDevices[selectedMentionIndex] ===
-                                        device
-                                    "
+                                    type="button" role="option" class="mention-option"
+                                    :class="{selected:mentionDevices[selectedMentionIndex] === device,}"
+                                    :aria-selected="mentionDevices[selectedMentionIndex] === device"
                                     @mousedown.prevent
-                                    @click="selectMention(device)"
-                                >
+                                    @click="selectMention(device)">
                                     <span class="mention-device-name">
                                         {{ device.deviceName || device.deviceSn }}
                                     </span>
