@@ -34,6 +34,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   flex-direction: column;
   min-height: 0;
   background: #fcfcfc;
+  border-right: 1px solid #e5e5e5;
 }
 
 .sidebar-header { padding: 8px 6px 10px; }
@@ -1221,7 +1222,10 @@ textarea::placeholder { color: #8c8c8c; }
 
 @media (max-width: 760px) {
   .shell { display: block; }
-  .sidebar { min-height: auto; }
+  .sidebar {
+    min-height: auto;
+    border-right: 0;
+  }
   .sidebar-header {
     display: flex;
     flex-wrap: wrap;
