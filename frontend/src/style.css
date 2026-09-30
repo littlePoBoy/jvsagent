@@ -766,10 +766,10 @@ textarea::placeholder { color: #8c8c8c; }
 
 .mention-menu {
   position: absolute;
-  right: 0;
   bottom: calc(100% + 9px);
   left: 0;
   z-index: 10;
+  width: min(100%, 420px);
   max-height: min(46vh, 300px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -805,15 +805,28 @@ textarea::placeholder { color: #8c8c8c; }
 .mention-group.online span { background: #19a463; }
 
 .mention-option {
-  display: block;
+  display: flex;
   width: 100%;
+  align-items: baseline;
+  gap: 6px;
   padding: 9px 12px;
   color: #272727;
   border: 0;
   background: transparent;
-  overflow-wrap: anywhere;
   scroll-margin-top: 34px;
   text-align: left;
+}
+
+.mention-device-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.mention-device-sn {
+  color: #777777;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .mention-option:hover,

@@ -129,11 +129,14 @@
                     <h2>需要处理哪台设备？</h2>
                     <p>查询状态、调整视频参数，或让 Agent 执行巡检。</p>
                     <div class="suggestions">
-                        <button type="button" @click="input = '查看 camera-001 的设备信息'">
-                            查看 camera-001 状态
+                        <button type="button" @click="input = '查看 @camera-001 的设备信息'">
+                            查看 @camera-001 状态
                         </button>
                         <button type="button" @click="input = '巡检所有设备的在线状态'">
                             巡检所有设备
+                        </button>
+                        <button type="button" @click="input = '查看 @camera-001 的视频'">
+                            查看 @camera-001 的视频
                         </button>
                     </div>
                 </div>
@@ -231,13 +234,13 @@
                         ref="mentionMenuEl"
                         class="mention-menu"
                         role="listbox"
-                        aria-label="设备 ID 联想"
+                        aria-label="设备联想"
                     >
                         <p v-if="isLoadingDevices && !deviceList" class="mention-empty">
                             正在加载设备…
                         </p>
                         <p v-else-if="mentionDevices.length === 0" class="mention-empty">
-                            {{ deviceError || "没有匹配的设备 ID" }}
+                            {{ deviceError || "没有匹配的设备" }}
                         </p>
                         <template v-else>
                             <section v-for="group in mentionSuggestions.groups" :key="group.label">
@@ -265,7 +268,12 @@
                                     @mousedown.prevent
                                     @click="selectMention(device)"
                                 >
-                                    {{ device.deviceSn }}
+                                    <span class="mention-device-name">
+                                        {{ device.deviceName || device.deviceSn }}
+                                    </span>
+                                    <span class="mention-device-sn">
+                                        SN：{{ device.deviceSn }}
+                                    </span>
                                 </button>
                             </section>
                         </template>
@@ -565,12 +573,14 @@ function selectMention(device: DeviceListResponse["items"][number]) {
         return;
     }
 
-    const deviceId = String(device.deviceSn ?? "").trim();
-    if (!deviceId) {
+    const deviceSn = String(device.deviceSn ?? "").trim();
+    const deviceName =
+        String(device.deviceName ?? "").trim() || deviceSn;
+    if (!deviceName) {
         return;
     }
 
-    input.value = `${input.value.slice(0, suggestions.start)}@${deviceId} `;
+    input.value = `${input.value.slice(0, suggestions.start)}@${deviceName} `;
     mentionMenuVisible.value = false;
     nextTick(() => {
         chatInputEl.value?.focus();

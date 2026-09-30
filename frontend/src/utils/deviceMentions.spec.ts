@@ -5,8 +5,8 @@ import { getDeviceMentionSuggestions } from './deviceMentions'
 
 describe('设备 @ 联想', () => {
   const devices: DeviceListItem[] = [
-    { deviceSn: 'camera-offline', deviceState: 0 },
-    { deviceSn: 'camera-online', deviceState: 1 },
+    { deviceSn: 'camera-offline', deviceName: '仓库摄像头', deviceState: 0 },
+    { deviceSn: 'camera-online', deviceName: '大厅摄像头', deviceState: 1 },
     { deviceSn: 'door-unknown' },
     { deviceSn: '', deviceState: 1 },
   ]
@@ -19,13 +19,15 @@ describe('设备 @ 联想', () => {
         {
           label: '在线',
           online: true,
-          devices: [{ deviceSn: 'camera-online', deviceState: 1 }],
+          devices: [
+            { deviceSn: 'camera-online', deviceName: '大厅摄像头', deviceState: 1 },
+          ],
         },
         {
           label: '离线',
           online: false,
           devices: [
-            { deviceSn: 'camera-offline', deviceState: 0 },
+            { deviceSn: 'camera-offline', deviceName: '仓库摄像头', deviceState: 0 },
             { deviceSn: 'door-unknown' },
           ],
         },
@@ -39,8 +41,17 @@ describe('设备 @ 联想', () => {
     expect(result?.query).toBe('CAMERA')
     expect(result?.start).toBe(3)
     expect(result?.groups.flatMap((group) => group.devices)).toEqual([
-      { deviceSn: 'camera-online', deviceState: 1 },
-      { deviceSn: 'camera-offline', deviceState: 0 },
+      { deviceSn: 'camera-online', deviceName: '大厅摄像头', deviceState: 1 },
+      { deviceSn: 'camera-offline', deviceName: '仓库摄像头', deviceState: 0 },
+    ])
+  })
+
+  it('按设备名称过滤', () => {
+    const result = getDeviceMentionSuggestions('查看 @大厅', devices)
+
+    expect(result?.query).toBe('大厅')
+    expect(result?.groups.flatMap((group) => group.devices)).toEqual([
+      { deviceSn: 'camera-online', deviceName: '大厅摄像头', deviceState: 1 },
     ])
   })
 

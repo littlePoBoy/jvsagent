@@ -88,6 +88,7 @@ export interface ConversationHistory {
 }
 
 export interface DeviceListItem {
+  deviceName?: string
   deviceState?: number
   [key: string]: unknown
 }

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App.vue'
 import { streamChat, submitApprovalDecision } from './composables/useChatStream'
+import { fetchDevices } from './composables/useDevices'
 
 vi.mock('./composables/useChatStream', () => ({
   readConversationId: vi.fn().mockReturnValue(null),
@@ -134,6 +135,44 @@ describe('历史会话导航', () => {
         deviceSn: 'camera-001',
       }),
     )
+    app.unmount()
+  })
+})
+
+describe('设备 @ 联想', () => {
+  it('展示设备名称和 SN，选中后在输入框中插入设备名称', async () => {
+    vi.mocked(fetchDevices).mockResolvedValue({
+      total: 1,
+      page: 1,
+      items: [
+        {
+          deviceSn: 'camera-001',
+          deviceName: '大厅摄像头',
+          deviceState: 1,
+        },
+      ],
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(App)
+    app.mount(root)
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    const input = root.querySelector<HTMLTextAreaElement>('#chat-input')
+    input!.value = '@'
+    input!.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+
+    const option = root.querySelector<HTMLButtonElement>('.mention-option')
+    expect(option?.textContent?.replace(/\s+/g, ' ').trim()).toBe('大厅摄像头 SN：camera-001')
+
+    option?.click()
+    await nextTick()
+
+    expect(input!.value).toBe('@大厅摄像头 ')
     app.unmount()
   })
 })

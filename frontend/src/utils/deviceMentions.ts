@@ -27,9 +27,14 @@ export function getDeviceMentionSuggestions(
     .map((device) => ({
       device,
       id: String(device.deviceSn ?? '').trim(),
+      name: String(device.deviceName ?? '').trim(),
       online: device.deviceState === 1,
     }))
-    .filter(({ id }) => id.length > 0 && id.toLowerCase().includes(query))
+    .filter(
+      ({ id, name }) =>
+        id.length > 0 &&
+        (id.toLowerCase().includes(query) || name.toLowerCase().includes(query)),
+    )
 
   const onlineDevices = normalized.filter(({ online }) => online).map(({ device }) => device)
   const offlineDevices = normalized.filter(({ online }) => !online).map(({ device }) => device)
