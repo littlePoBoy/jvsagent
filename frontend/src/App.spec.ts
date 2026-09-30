@@ -26,6 +26,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.clearAllMocks()
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
+  localStorage.clear()
   document.body.innerHTML = ''
 })
 
@@ -173,6 +174,43 @@ describe('设备 @ 联想', () => {
     await nextTick()
 
     expect(input!.value).toBe('@大厅摄像头 ')
+    app.unmount()
+  })
+})
+
+describe('定时任务', () => {
+  it('从新建会话下方打开定时任务并创建任务', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp(App)
+    app.mount(root)
+    await nextTick()
+
+    const menu = root.querySelector<HTMLButtonElement>('.sidebar-menu-item')
+    expect(menu?.textContent?.replace(/\s+/g, ' ').trim()).toBe('定时任务')
+
+    menu?.click()
+    await nextTick()
+
+    expect(root.querySelector('.chat-panel')).toBeNull()
+    expect(root.querySelector('.tasks-panel')).not.toBeNull()
+    expect(root.textContent).toContain('让 JVS Agent 帮你安排任务')
+
+    const input = root.querySelector<HTMLTextAreaElement>('#scheduled-task-input')
+    const form = root.querySelector<HTMLFormElement>('.task-composer')
+    input!.value = '每天早上 9 点汇总在线和离线设备，并发送状态简报。'
+    input!.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await nextTick()
+
+    const task = root.querySelector('.task-item')
+    expect(task).not.toBeNull()
+    expect(task?.textContent).toContain('每天早上 9 点汇总在线和离线设备')
+    expect(task?.textContent).toContain('每天 09:00')
+    expect(localStorage.getItem('jvs-agent-scheduled-tasks')).toContain('每天早上 9 点汇总在线和离线设备')
+
     app.unmount()
   })
 })

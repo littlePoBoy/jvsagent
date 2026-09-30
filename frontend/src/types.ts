@@ -103,3 +103,14 @@ export interface StreamEvent {
   event: string
   data: Record<string, unknown>
 }
+
+export interface ScheduledTask {
+    id: string
+    title: string
+    instructions: string
+    schedule: string
+    status: 'active' | 'paused'
+    createdAt: string
+}
+
+export type TaskFilter = 'active' | 'paused' | 'all'

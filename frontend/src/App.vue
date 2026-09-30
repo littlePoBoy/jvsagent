@@ -13,6 +13,22 @@
                     <span aria-hidden="true">＋</span>
                     新建会话
                 </button>
+                <nav class="sidebar-menu" aria-label="功能导航">
+                    <button
+                        type="button"
+                        class="sidebar-menu-item"
+                        :class="{ active: activeView === 'tasks' }"
+                        :aria-current="activeView === 'tasks' ? 'page' : undefined"
+                        @click="showScheduledTasks"
+                    >
+                        <span class="sidebar-menu-icon" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" focusable="false">
+                                <path d="M8 3.5v5l3 1.8"></path>
+                            </svg>
+                        </span>
+                        定时任务
+                    </button>
+                </nav>
             </div>
 
             <nav class="conversation-nav" aria-label="历史会话">
@@ -59,7 +75,7 @@
             </nav>
         </aside>
 
-        <div class="chat-panel">
+        <div v-if="activeView === 'chat'" class="chat-panel">
             <header class="topbar">
                 <div class="model-name">
                     <span class="model-mark">J</span>
@@ -289,6 +305,8 @@
                 <p class="composer-hint">JVS Agent 也可能会出错，请核查重要信息。</p>
             </footer>
         </div>
+
+        <ScheduledTasks v-else />
     </main>
 </template>
 
@@ -313,6 +331,7 @@ import {
     fetchConversations,
 } from "./composables/useConversations";
 import { fetchDevices } from "./composables/useDevices";
+import ScheduledTasks from "./components/ScheduledTasks.vue";
 import VideoPlayer from "./components/VideoPlayer.vue";
 import type {
     ChatMessage,
@@ -329,6 +348,7 @@ import { renderMarkdown } from "./utils/renderMarkdown";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
+const activeView = ref<"chat" | "tasks">("chat");
 const input = ref("");
 const messages = ref<ChatMessage[]>([]);
 const conversationId = ref<string | null>(null);
@@ -359,6 +379,10 @@ let scrollScheduled = false;
 
 function toggleConversationHistory() {
     isConversationHistoryExpanded.value = !isConversationHistoryExpanded.value;
+}
+
+function showScheduledTasks() {
+    activeView.value = "tasks";
 }
 
 function scrollToLatest() {
@@ -631,6 +655,7 @@ async function selectConversation(selectedConversationId: string) {
     }
 
     error.value = "";
+    activeView.value = "chat";
     isLoadingHistory.value = true;
     try {
         const history = await fetchConversationHistory(
@@ -660,6 +685,7 @@ function startNewConversation() {
         return;
     }
 
+    activeView.value = "chat";
     conversationId.value = null;
     messages.value = [];
     error.value = "";
