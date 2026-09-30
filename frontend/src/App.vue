@@ -175,6 +175,44 @@
                                 </small>
                             </li>
                         </ul>
+                        <section
+                            v-if="message.approval?.status === 'pending'"
+                            class="approval-card"
+                            role="alertdialog"
+                            aria-labelledby="approval-title"
+                        >
+                            <p id="approval-title" class="approval-title">
+                                需要确认：{{ message.approval.summary }}
+                            </p>
+                            <p class="approval-detail">
+                                设备 SN：<strong>{{ message.approval.device_sn }}</strong>
+                            </p>
+                            <p class="approval-warning">
+                                确认后设备将暂时离线，请确认是否继续。
+                            </p>
+                            <div class="approval-actions">
+                                <button
+                                    type="button"
+                                    class="approval-cancel"
+                                    @click="decideApproval(message, 'reject')"
+                                >
+                                    取消
+                                </button>
+                                <button
+                                    type="button"
+                                    class="approval-confirm"
+                                    @click="decideApproval(message, 'approve')"
+                                >
+                                    确认重启
+                                </button>
+                            </div>
+                        </section>
+                        <p
+                            v-else-if="message.approval?.status === 'executing'"
+                            class="approval-status"
+                        >
+                            正在执行敏感操作…
+                        </p>
                         <div v-if="message.content" class="message-content markdown-body" v-html="renderMarkdown(message.content)"></div>
                         <p v-else-if="message.status === 'streaming'" class="typing">
                             正在生成回复
@@ -268,7 +306,11 @@ import {
     watch,
 } from "vue";
 
-import { readConversationId, streamChat } from "./composables/useChatStream";
+import {
+    readConversationId,
+    streamChat,
+    submitApprovalDecision as requestApprovalDecision,
+} from "./composables/useChatStream";
 import {
     fetchConversationHistory,
     fetchConversations,
@@ -277,9 +319,11 @@ import { fetchDevices } from "./composables/useDevices";
 import VideoPlayer from "./components/VideoPlayer.vue";
 import type {
     ChatMessage,
+    ApprovalRequest,
     ConversationSummary,
     DeviceListResponse,
     SnapshotImage,
+    StreamEvent,
     ToolCall,
 } from "./types";
 import { getDeviceMentionSuggestions } from "./utils/deviceMentions";
@@ -355,6 +399,9 @@ function toolLabel(name: string) {
     if (name === "video_player") {
         return "播放视频";
     }
+    if (name === "reboot_device") {
+        return "重启设备";
+    }
     return name.replaceAll("_", " ");
 }
 
@@ -382,9 +429,83 @@ function readSnapshotImage(
 function statusLabel(status: ToolCall["status"]) {
     return {
         running: "执行中",
+        waiting_approval: "等待确认",
         complete: "已完成",
         error: "失败",
     }[status];
+}
+
+function handleStreamEvent(
+    assistantMessage: ChatMessage,
+    { event, data }: StreamEvent,
+) {
+    const id = String(data.tool_call_id ?? "");
+    const tool = assistantMessage.tools?.find((item) => item.id === id);
+
+    if (event === "text") {
+        assistantMessage.content += String(data.content ?? "");
+    } else if (event === "reasoning") {
+        assistantMessage.reasoningContent =
+            (assistantMessage.reasoningContent ?? "") +
+            String(data.reasoning_content ?? "");
+    } else if (event === "tool_start") {
+        assistantMessage.tools?.push({
+            id,
+            name: String(data.tool_name ?? "unknown_tool"),
+            status: "running",
+        });
+    } else if (event === "approval_required") {
+        const approval: ApprovalRequest = {
+            approval_id: String(data.approval_id ?? ""),
+            action: String(data.action ?? "sensitive_action"),
+            tool_name: String(data.tool_name ?? ""),
+            tool_call_id: id,
+            device_sn: String(data.device_sn ?? ""),
+            risk_level: String(data.risk_level ?? "high"),
+            summary: String(data.summary ?? "敏感操作"),
+            expires_at: String(data.expires_at ?? ""),
+            status: "pending",
+        };
+        assistantMessage.approval = approval;
+        assistantMessage.status = "waiting_approval";
+        if (tool) {
+            tool.status = "waiting_approval";
+            tool.detail = "等待用户确认";
+        }
+    } else if (event === "snapshot") {
+        const snapshot = readSnapshotImage(data, id);
+        if (snapshot) {
+            assistantMessage.images?.push(snapshot);
+        }
+    } else if (event === "video") {
+        const video = readVideoPlayer(data, id);
+        if (video) {
+            assistantMessage.videos?.push(video);
+        }
+    } else if (event === "tool_complete" && tool) {
+        tool.status = "complete";
+        tool.detail = String(data.content ?? "");
+    } else if (event === "tool_error" && tool) {
+        tool.status = "error";
+        tool.detail = String(data.error ?? "工具调用失败");
+    } else if (event === "done") {
+        const nextConversationId = readConversationId(data.conversation_id);
+        if (nextConversationId) {
+            conversationId.value = nextConversationId;
+            assistantMessage.status = "complete";
+            void loadConversations();
+        } else {
+            assistantMessage.status = "error";
+            error.value = "服务端未返回有效的会话 ID";
+        }
+    } else if (event === "error") {
+        assistantMessage.status = "error";
+        if (assistantMessage.approval?.status === "executing") {
+            assistantMessage.approval.status = "failed";
+        }
+        error.value = String(data.error ?? "Agent 请求失败");
+    }
+    scrollToLatest();
 }
 
 async function loadConversations() {
@@ -577,58 +698,7 @@ async function sendMessage() {
             message,
             conversationId: conversationId.value,
             signal: activeRequest.signal,
-            onEvent: ({ event, data }) => {
-                const id = String(data.tool_call_id ?? "");
-                const tool = assistantMessage.tools?.find(
-                    (item) => item.id === id,
-                );
-
-                if (event === "text") {
-                    assistantMessage.content += String(data.content ?? "");
-                } else if (event === "reasoning") {
-                    assistantMessage.reasoningContent =
-                        (assistantMessage.reasoningContent ?? "") +
-                        String(data.reasoning_content ?? "");
-                } else if (event === "tool_start") {
-                    assistantMessage.tools?.push({
-                        id,
-                        name: String(data.tool_name ?? "unknown_tool"),
-                        status: "running",
-                    });
-                } else if (event === "snapshot") {
-                    const snapshot = readSnapshotImage(data, id);
-                    if (snapshot) {
-                        assistantMessage.images?.push(snapshot);
-                    }
-                } else if (event === "video") {
-                    const video = readVideoPlayer(data, id);
-                    if (video) {
-                        assistantMessage.videos?.push(video);
-                    }
-                } else if (event === "tool_complete" && tool) {
-                    tool.status = "complete";
-                    tool.detail = String(data.content ?? "");
-                } else if (event === "tool_error" && tool) {
-                    tool.status = "error";
-                    tool.detail = String(data.error ?? "工具调用失败");
-                } else if (event === "done") {
-                    const nextConversationId = readConversationId(
-                        data.conversation_id,
-                    );
-                    if (nextConversationId) {
-                        conversationId.value = nextConversationId;
-                        assistantMessage.status = "complete";
-                        void loadConversations();
-                    } else {
-                        assistantMessage.status = "error";
-                        error.value = "服务端未返回有效的会话 ID";
-                    }
-                } else if (event === "error") {
-                    assistantMessage.status = "error";
-                    error.value = String(data.error ?? "Agent 请求失败");
-                }
-                scrollToLatest();
-            },
+            onEvent: (event) => handleStreamEvent(assistantMessage, event),
         });
     } catch (requestError) {
         if (
@@ -644,6 +714,60 @@ async function sendMessage() {
                     : "网络连接失败";
         }
     } finally {
+        activeRequest = null;
+        isStreaming.value = false;
+        scrollToLatest();
+    }
+}
+
+async function decideApproval(
+    message: ChatMessage,
+    decision: "approve" | "reject",
+) {
+    const approval = message.approval;
+    if (!approval || approval.status !== "pending" || isStreaming.value) {
+        return;
+    }
+
+    error.value = "";
+    approval.status = "executing";
+    const tool = message.tools?.find(
+        (item) => item.id === approval.tool_call_id,
+    );
+    if (tool) {
+        tool.status = "running";
+        tool.detail = decision === "approve" ? "正在下发指令" : "正在取消操作";
+    }
+
+    isStreaming.value = true;
+    activeRequest = new AbortController();
+    try {
+        await requestApprovalDecision({
+            apiBaseUrl: API_BASE_URL,
+            approvalId: approval.approval_id,
+            decision,
+            deviceSn: approval.device_sn,
+            signal: activeRequest.signal,
+            onEvent: (event) => handleStreamEvent(message, event),
+        });
+    } catch (requestError) {
+        if (
+            requestError instanceof DOMException &&
+            requestError.name === "AbortError"
+        ) {
+            approval.status = "failed";
+        } else {
+            approval.status = "failed";
+            message.status = "error";
+            error.value =
+                requestError instanceof Error
+                    ? requestError.message
+                    : "审批请求失败";
+        }
+    } finally {
+        if (approval.status === "executing") {
+            approval.status = decision === "reject" ? "rejected" : "completed";
+        }
         activeRequest = null;
         isStreaming.value = false;
         scrollToLatest();

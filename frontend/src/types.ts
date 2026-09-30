@@ -1,4 +1,4 @@
-export type ToolStatus = 'running' | 'complete' | 'error'
+export type ToolStatus = 'running' | 'waiting_approval' | 'complete' | 'error'
 
 export interface ToolCall {
   id: string
@@ -21,6 +21,18 @@ export interface VideoPlayerRecord {
   startTime?: string
   endTime?: string
   toolCallId: string
+}
+
+export interface ApprovalRequest {
+  approval_id: string
+  action: string
+  tool_name: string
+  tool_call_id: string
+  device_sn: string
+  risk_level: string
+  summary: string
+  expires_at: string
+  status: 'pending' | 'executing' | 'completed' | 'rejected' | 'failed' | 'expired'
 }
 
 export interface JWebPlayerOptions {
@@ -54,7 +66,8 @@ export interface ChatMessage {
   tools?: ToolCall[]
   images?: SnapshotImage[]
   videos?: VideoPlayerRecord[]
-  status?: 'streaming' | 'complete' | 'error'
+  approval?: ApprovalRequest
+  status?: 'streaming' | 'waiting_approval' | 'complete' | 'error'
 }
 
 export interface ConversationSummary {

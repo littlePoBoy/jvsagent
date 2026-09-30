@@ -350,7 +350,7 @@ GET /api/v1/conversations/{conversation_id}/history
 - [x] 编写tools
 - [x] 安全护栏：提示词注入
 - [ ] 可视化展示agent调用链，token，耗时等
-- [ ] 设备重启，固件升级，通过human-in-the-loop实现
+- [x] 设备重启，固件升级，通过human-in-the-loop实现
 - [x] 播放视频tool
 - [ ] 创建定时任务，每日简报，报警监控等
-- [ ] 历史会话课折叠
+- [x] 历史会话可折叠

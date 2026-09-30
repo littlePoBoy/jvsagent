@@ -4,6 +4,7 @@ from app.agent.tools.patrol import inspect_device_scene, start_patrol
 from app.agent.tools.platform import get_api_docs
 from app.agent.tools.playback import get_playback_url
 from app.agent.tools.ptz import control_ptz
+from app.agent.tools.reboot import reboot_device
 from app.agent.tools.video_player import video_player
 
 
@@ -14,6 +15,7 @@ def all_tools():
         get_device_details,
         inspect_device_scene,
         video_player,
+        reboot_device,
         # control_ptz,
         # set_video_encoding,
         # get_device_info,

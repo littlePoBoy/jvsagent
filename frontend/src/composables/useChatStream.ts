@@ -13,6 +13,15 @@ interface StreamChatOptions {
   signal?: AbortSignal
 }
 
+interface ApprovalDecisionOptions {
+  apiBaseUrl: string
+  approvalId: string
+  decision: 'approve' | 'reject'
+  deviceSn: string
+  onEvent: (event: StreamEvent) => void
+  signal?: AbortSignal
+}
+
 export function readConversationId(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
@@ -55,20 +64,10 @@ export function parseSseFrames(buffer: string): ParsedFrames {
   return { events, remainder }
 }
 
-export async function streamChat(options: StreamChatOptions): Promise<void> {
-  const response = await fetch(`${options.apiBaseUrl}/api/v1/chat/stream`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: options.message,
-      conversation_id: options.conversationId,
-    }),
-    signal: options.signal,
-  })
-
-  if (!response.ok) {
-    throw new Error(`请求失败（${response.status}）`)
-  }
+async function consumeSseResponse(
+  response: Response,
+  onEvent: (event: StreamEvent) => void,
+): Promise<void> {
   if (!response.body) {
     throw new Error('浏览器不支持流式响应')
   }
@@ -87,12 +86,62 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
       buffer += decoder.decode(value, { stream: true })
       const parsed = parseSseFrames(buffer)
       buffer = parsed.remainder
-      parsed.events.forEach(options.onEvent)
+      parsed.events.forEach(onEvent)
     }
 
     const trailing = parseSseFrames(`${buffer}${decoder.decode()}\n\n`)
-    trailing.events.forEach(options.onEvent)
+    trailing.events.forEach(onEvent)
   } finally {
     reader.releaseLock()
   }
+}
+
+async function responseError(response: Response): Promise<Error> {
+  try {
+    const body = (await response.json()) as { detail?: string }
+    return new Error(body.detail ?? `请求失败（${response.status}）`)
+  } catch {
+    return new Error(`请求失败（${response.status}）`)
+  }
+}
+
+export async function streamChat(options: StreamChatOptions): Promise<void> {
+  const response = await fetch(`${options.apiBaseUrl}/api/v1/chat/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: options.message,
+      conversation_id: options.conversationId,
+    }),
+    signal: options.signal,
+  })
+
+  if (!response.ok) {
+    throw await responseError(response)
+  }
+
+  await consumeSseResponse(response, options.onEvent)
+}
+
+export async function submitApprovalDecision(
+  options: ApprovalDecisionOptions,
+): Promise<void> {
+  const response = await fetch(
+    `${options.apiBaseUrl}/api/v1/approvals/${encodeURIComponent(options.approvalId)}/decision`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        decision: options.decision,
+        device_sn: options.deviceSn,
+      }),
+      signal: options.signal,
+    },
+  )
+
+  if (!response.ok) {
+    throw await responseError(response)
+  }
+
+  await consumeSseResponse(response, options.onEvent)
 }

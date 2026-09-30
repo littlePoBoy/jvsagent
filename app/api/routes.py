@@ -5,14 +5,23 @@ import logging
 import tempfile
 from collections.abc import AsyncGenerator
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import StreamingResponse
+from langgraph.types import Command
 
-from app.agent.graph import get_agent, stream_agent_events
+from app.agent.approvals import ApprovalStateError, approval_store
+from app.agent.graph import (
+    get_agent,
+    register_approval_interrupts,
+    stream_agent_events,
+)
 from app.agent.tools._http import cloudsee_api_request
 from app.api.schemas import (
+    ApprovalDecisionRequest,
+    ApprovalRequest,
     ChatRequest,
     ChatResponse,
     ChatStreamEvent,
@@ -28,6 +37,25 @@ from app.rag.retriever import ingest_documents
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def new_run_config() -> dict:
+    """为每次 Agent 运行创建独立的 LangGraph thread_id。"""
+    return {"configurable": {"thread_id": str(uuid4())}}
+
+
+def to_approval_request(event: dict[str, object]) -> ApprovalRequest:
+    """将 interrupt 事件转换为 API 模型。"""
+    return ApprovalRequest(
+        approval_id=str(event["approval_id"]),
+        action=str(event["action"]),
+        tool_name=str(event["tool_name"]),
+        tool_call_id=str(event["tool_call_id"]),
+        device_sn=str(event["device_sn"]),
+        risk_level=str(event.get("risk_level", "high")),
+        summary=str(event.get("summary", "敏感操作")),
+        expires_at=str(event["expires_at"]),
+    )
 
 
 def format_sse_event(event: ChatStreamEvent) -> str:
@@ -101,13 +129,30 @@ async def chat(request: ChatRequest):
 
     # 调用 Agent
     agent = get_agent()
+    run_config = new_run_config()
     result = await agent.ainvoke(
         {
             "messages": history,
             "conversation_id": conv.id,
             "device_context": conv.device_context,
-        }
+        },
+        config=run_config,
     )
+
+    approval_events = register_approval_interrupts(
+        result.get("__interrupt__", []),
+        thread_id=str(run_config["configurable"]["thread_id"]),
+        conversation_id=conv.id,
+    )
+    if approval_events:
+        approval = to_approval_request(approval_events[0])
+        conversation_store.add_message(conv.id, "assistant", "等待用户确认敏感操作")
+        return ChatResponse(
+            reply="等待用户确认敏感操作",
+            conversation_id=conv.id,
+            tool_calls=[approval.tool_name],
+            approval_required=approval,
+        )
 
     # 提取回复和工具调用
     last_msg = result["messages"][-1]
@@ -151,11 +196,13 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
     history = conversation_store.get_langchain_messages(conv.id)
     logger.info("conversation_id=%s history=%s" ,conv.id, history)
     agent = get_agent()
+    run_config = new_run_config()
 
     async def generate() -> AsyncGenerator[str, None]:
         reply_parts: list[str] = []
         tool_names: list[str] = []
         pending_tools: dict[str, str] = {}
+        approval_seen = False
         stream = stream_agent_events(
             agent,
             {
@@ -163,6 +210,8 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                 "conversation_id": conv.id,
                 "device_context": conv.device_context,
             },
+            conversation_id=conv.id,
+            config=run_config,
         )
         try:
             async for raw_event in stream:
@@ -181,8 +230,14 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                     pending_tools[raw_event["tool_call_id"]] = raw_event["tool_name"]
                 elif event_type == "tool_complete":
                     pending_tools.pop(raw_event["tool_call_id"], None)
+                elif event_type == "approval_required":
+                    approval_seen = True
 
                 yield format_sse_event(ChatStreamEvent(conversation_id=conv.id, **raw_event))
+
+            if approval_seen:
+                conversation_store.add_message(conv.id, "assistant", "等待用户确认敏感操作")
+                return
 
             reply = "".join(reply_parts)
             conversation_store.add_message(conv.id, "assistant", reply)
@@ -214,6 +269,96 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                 )
             )
         finally:
+            await stream.aclose()
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/approvals/{approval_id}/decision")
+async def decide_approval(
+    approval_id: str,
+    body: ApprovalDecisionRequest,
+) -> StreamingResponse:
+    """确认或取消敏感操作，并从 LangGraph interrupt 恢复执行。"""
+    try:
+        record = approval_store.decide(approval_id, body.decision, body.device_sn)
+    except ApprovalStateError as exc:
+        status_code = 404 if "不存在" in str(exc) else 409
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    logger.info(
+        "敏感操作审批 approval_id=%s decision=%s device_sn=%s",
+        approval_id,
+        body.decision,
+        body.device_sn,
+    )
+
+    agent = get_agent()
+    run_config = {"configurable": {"thread_id": record.thread_id}}
+    resume = Command(
+        resume={"approved": body.decision == "approve"}
+    )
+
+    async def generate() -> AsyncGenerator[str, None]:
+        reply_parts: list[str] = []
+        failed = False
+        next_approval_seen = False
+        stream = stream_agent_events(
+            agent,
+            resume,
+            conversation_id=record.conversation_id,
+            config=run_config,
+        )
+        try:
+            async for raw_event in stream:
+                if raw_event["event"] == "text":
+                    reply_parts.append(str(raw_event.get("content", "")))
+                elif raw_event["event"] == "approval_required":
+                    next_approval_seen = True
+                yield format_sse_event(
+                    ChatStreamEvent(conversation_id=record.conversation_id, **raw_event)
+                )
+
+            if next_approval_seen:
+                conversation_store.add_message(
+                    record.conversation_id,
+                    "assistant",
+                    "等待用户确认敏感操作",
+                )
+                return
+
+            if body.decision == "reject":
+                reply = "".join(reply_parts) or "用户取消了设备重启，未执行任何操作。"
+            else:
+                reply = "".join(reply_parts) or "设备重启指令已下发。"
+            conversation_store.add_message(record.conversation_id, "assistant", reply)
+            yield format_sse_event(
+                ChatStreamEvent(
+                    event="done",
+                    conversation_id=record.conversation_id,
+                    reply=reply,
+                    tool_calls=[record.tool_name],
+                )
+            )
+        except Exception:
+            failed = True
+            logger.exception("恢复敏感工具失败 approval_id=%s", approval_id)
+            yield format_sse_event(
+                ChatStreamEvent(
+                    event="error",
+                    conversation_id=record.conversation_id,
+                    error="敏感操作执行失败，请稍后重试",
+                )
+            )
+        finally:
+            approval_store.finish(approval_id, failed=failed)
             await stream.aclose()
 
     return StreamingResponse(

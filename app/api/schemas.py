@@ -12,12 +12,36 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = Field(None, description="会话 ID，为空则创建新会话")
 
 
+class ApprovalRequest(BaseModel):
+    """需要用户确认的敏感操作。"""
+
+    approval_id: str
+    action: str
+    tool_name: str
+    tool_call_id: str
+    device_sn: str
+    risk_level: str = "high"
+    summary: str
+    expires_at: str
+
+
 class ChatResponse(BaseModel):
     """聊天响应。"""
 
     reply: str = Field(..., description="Agent 回复")
     conversation_id: str = Field(..., description="会话 ID")
     tool_calls: list[str] = Field(default_factory=list, description="本次调用的工具列表")
+    approval_required: ApprovalRequest | None = Field(
+        None,
+        description="需要用户确认的敏感操作",
+    )
+
+
+class ApprovalDecisionRequest(BaseModel):
+    """用户对敏感操作的确认结果。"""
+
+    decision: Literal["approve", "reject"]
+    device_sn: str = Field(..., min_length=1, description="确认的设备序列号")
 
 
 class ChatStreamEvent(BaseModel):
@@ -29,6 +53,7 @@ class ChatStreamEvent(BaseModel):
         "tool_start",
         "tool_complete",
         "tool_error",
+        "approval_required",
         "snapshot",
         "video",
         "done",
@@ -39,6 +64,11 @@ class ChatStreamEvent(BaseModel):
     reasoning_content: str | None = None
     tool_name: str | None = None
     tool_call_id: str | None = None
+    approval_id: str | None = None
+    action: str | None = None
+    risk_level: str | None = None
+    summary: str | None = None
+    expires_at: str | None = None
     device_sn: str | None = None
     image_url: str | None = None
     mode: str | None = None

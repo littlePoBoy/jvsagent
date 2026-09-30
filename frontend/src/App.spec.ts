@@ -4,10 +4,12 @@ import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App.vue'
+import { streamChat, submitApprovalDecision } from './composables/useChatStream'
 
 vi.mock('./composables/useChatStream', () => ({
   readConversationId: vi.fn().mockReturnValue(null),
   streamChat: vi.fn(),
+  submitApprovalDecision: vi.fn(),
 }))
 
 vi.mock('./composables/useConversations', () => ({
@@ -20,7 +22,9 @@ vi.mock('./composables/useDevices', () => ({
 }))
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.clearAllMocks()
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
   document.body.innerHTML = ''
 })
 
@@ -59,6 +63,77 @@ describe('历史会话导航', () => {
     expect(toggle?.querySelector('.conversation-history-toggle-icon')?.classList.contains('expanded')).toBe(true)
     expect(list?.style.display).not.toBe('none')
 
+    app.unmount()
+  })
+
+  it('展示敏感操作确认卡片并提交审批', async () => {
+    vi.mocked(streamChat).mockImplementation(async ({ onEvent }) => {
+      onEvent({
+        event: 'tool_start',
+        data: { tool_call_id: 'call-reboot', tool_name: 'reboot_device' },
+      })
+      onEvent({
+        event: 'approval_required',
+        data: {
+          approval_id: 'approval-1',
+          action: 'device_reboot',
+          tool_name: 'reboot_device',
+          tool_call_id: 'call-reboot',
+          device_sn: 'camera-001',
+          risk_level: 'high',
+          summary: '重启设备',
+          expires_at: '2026-09-29T18:00:00Z',
+        },
+      })
+    })
+    vi.mocked(submitApprovalDecision).mockImplementation(async ({ onEvent }) => {
+      onEvent({
+        event: 'tool_complete',
+        data: {
+          tool_call_id: 'call-reboot',
+          tool_name: 'reboot_device',
+          content: '设备 camera-001 的重启指令已下发。',
+        },
+      })
+      onEvent({
+        event: 'done',
+        data: { conversation_id: 'conversation-1', reply: '已下发' },
+      })
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: vi.fn(),
+    })
+    const app = createApp(App)
+    app.mount(root)
+    await nextTick()
+
+    const input = root.querySelector<HTMLTextAreaElement>('#chat-input')
+    const form = root.querySelector<HTMLFormElement>('.composer form')
+    input!.value = '重启 camera-001'
+    input!.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await nextTick()
+    await Promise.resolve()
+
+    expect(root.querySelector('.approval-card')).not.toBeNull()
+    expect(root.textContent).toContain('设备 SN：camera-001')
+
+    root.querySelector<HTMLButtonElement>('.approval-confirm')?.click()
+    await nextTick()
+    await Promise.resolve()
+
+    expect(submitApprovalDecision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        approvalId: 'approval-1',
+        decision: 'approve',
+        deviceSn: 'camera-001',
+      }),
+    )
     app.unmount()
   })
 })

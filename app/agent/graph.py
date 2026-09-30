@@ -7,9 +7,12 @@ from typing import Any
 from langchain_core.messages import AIMessageChunk, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
+from langgraph.types import Command
 
+from app.agent.approvals import approval_store
 from app.agent.prompts import SYSTEM_PROMPT
 from app.agent.state import AgentState
 from app.agent.tools import all_tools
@@ -17,6 +20,8 @@ from app.config import settings
 from app.rag.retriever import get_retriever_tool
 
 logger = logging.getLogger(__name__)
+
+SENSITIVE_TOOLS = {"reboot_device"}
 
 
 class DoubaoChatOpenAI(ChatOpenAI):
@@ -45,6 +50,32 @@ def create_llm():
         temperature=0.3,
         extra_body={"thinking": {"type": "enabled"}},
     )
+
+
+def route_tool_calls(state: AgentState) -> str:
+    """判断是否需要调用工具，并阻止一批次中的多个敏感操作。"""
+    last_message = state["messages"][-1]
+    tool_calls = getattr(last_message, "tool_calls", []) or []
+    if not tool_calls:
+        return END
+    if sum(tc["name"] in SENSITIVE_TOOLS for tc in tool_calls) > 1:
+        return "reject_sensitive_batch"
+    return "tools"
+
+
+def reject_sensitive_tool_calls(state: AgentState) -> dict:
+    """拒绝同一批次中的多个敏感操作，避免工具重放造成重复执行。"""
+    last_message = state["messages"][-1]
+    return {
+        "messages": [
+            ToolMessage(
+                content="安全限制: 每次只能请求一个敏感操作，请分开并逐项确认。",
+                name=tool_call["name"],
+                tool_call_id=tool_call["id"],
+            )
+            for tool_call in last_message.tool_calls
+        ]
+    }
 
 
 async def stream_llm_response(
@@ -114,22 +145,25 @@ def build_graph():
             logger.info("Agent 直接回复")
         return {"messages": [response]}
 
-    def should_continue(state: AgentState) -> str:
-        """判断是否需要调用工具。"""
-        last_message = state["messages"][-1]
-        if last_message.tool_calls:
-            return "tools"
-        return END
-
     graph = StateGraph(AgentState)
     graph.add_node("agent", agent_node)
     graph.add_node("tools", tool_node)
+    graph.add_node("reject_sensitive_batch", reject_sensitive_tool_calls)
 
     graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", should_continue, {"tools": "tools", END: END})
+    graph.add_conditional_edges(
+        "agent",
+        route_tool_calls,
+        {
+            "tools": "tools",
+            "reject_sensitive_batch": "reject_sensitive_batch",
+            END: END,
+        },
+    )
     graph.add_edge("tools", "agent")
+    graph.add_edge("reject_sensitive_batch", "agent")
 
-    return graph.compile()
+    return graph.compile(checkpointer=InMemorySaver())
 
 
 # 全局 agent 实例
@@ -149,11 +183,60 @@ def get_agent():
     return agent
 
 
+def register_approval_interrupts(
+    interrupts: Any,
+    *,
+    thread_id: str,
+    conversation_id: str,
+) -> list[dict[str, object]]:
+    """将 LangGraph interrupt 转换为前端审批事件并登记待审批状态。"""
+    events: list[dict[str, object]] = []
+    if not isinstance(interrupts, (list, tuple)):
+        interrupts = [interrupts]
+
+    for item in interrupts:
+        value = getattr(item, "value", None)
+        if not isinstance(value, dict) or not value.get("action"):
+            continue
+        record = approval_store.register(
+            thread_id=thread_id,
+            conversation_id=conversation_id,
+            value=value,
+        )
+        events.append(
+            {
+                "event": "approval_required",
+                "approval_id": record.approval_id,
+                "action": record.action,
+                "tool_name": record.tool_name,
+                "tool_call_id": record.tool_call_id,
+                "device_sn": record.device_sn,
+                "risk_level": value.get("risk_level", "high"),
+                "summary": value.get("summary", "敏感操作"),
+                "expires_at": record.expires_at.isoformat(),
+            }
+        )
+    return events
+
+
 async def stream_agent_events(
-    agent: Any, state: AgentState
-) -> AsyncGenerator[dict[str, str], None]:
+    agent: Any,
+    state: AgentState | Command,
+    *,
+    conversation_id: str | None = None,
+    config: RunnableConfig | None = None,
+) -> AsyncGenerator[dict[str, object], None]:
     """将 LangGraph 流转换为前端所需的文本与工具生命周期事件。"""
-    stream = agent.astream(state, stream_mode=["messages", "updates"])
+    stream_kwargs = {"config": config} if config is not None else {}
+    stream = agent.astream(state, stream_mode=["messages", "updates"], **stream_kwargs)
+    resolved_conversation_id = conversation_id or (
+        state.get("conversation_id", "") if isinstance(state, dict) else ""
+    )
+    thread_id = (
+        str(config.get("configurable", {}).get("thread_id", ""))
+        if config is not None
+        else ""
+    )
     try:
         async for mode, data in stream:
             if mode == "messages":
@@ -173,6 +256,15 @@ async def stream_agent_events(
                 continue
 
             for node_name, update in data.items():
+                if node_name == "__interrupt__":
+                    for event in register_approval_interrupts(
+                        update,
+                        thread_id=thread_id,
+                        conversation_id=resolved_conversation_id,
+                    ):
+                        yield event
+                    continue
+
                 messages = update.get("messages", [])
                 if node_name == "agent":
                     for message in messages:
