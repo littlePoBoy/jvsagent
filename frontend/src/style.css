@@ -820,7 +820,7 @@ textarea::placeholder { color: #8c8c8c; }
   left: 0;
   z-index: 10;
   width: min(100%, 420px);
-  max-height: min(46vh, 300px);
+  max-height: var(--mention-menu-max-height, min(46vh, 300px));
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-behavior: smooth;
@@ -829,6 +829,11 @@ textarea::placeholder { color: #8c8c8c; }
   border-radius: 14px;
   background: #ffffff;
   box-shadow: 0 12px 32px rgba(0, 0, 0, .14);
+}
+
+.mention-menu-below {
+  top: calc(100% + 9px);
+  bottom: auto;
 }
 
 .mention-group {
@@ -843,6 +848,7 @@ textarea::placeholder { color: #8c8c8c; }
   border-bottom: 1px solid #ededed;
   background: #fafafa;
   font-size: 12px;
+  line-height: 18px;
 }
 
 .mention-group span {
@@ -863,6 +869,7 @@ textarea::placeholder { color: #8c8c8c; }
   color: #272727;
   border: 0;
   background: transparent;
+  line-height: 20px;
   scroll-margin-top: 34px;
   text-align: left;
 }

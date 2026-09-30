@@ -6,6 +6,8 @@
             :id="mentionMenuId"
             ref="mentionMenuEl"
             class="mention-menu"
+            :class="{ 'mention-menu-below': mentionMenuPlacement === 'below' }"
+            :style="{ '--mention-menu-max-height': `${mentionMenuMaxHeight}px` }"
             role="listbox"
             aria-label="设备联想"
         >
@@ -67,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import type { DeviceListResponse } from "../types";
 import { getDeviceMentionSuggestions } from "../utils/deviceMentions";
@@ -96,6 +98,8 @@ const inputEl = ref<HTMLTextAreaElement | null>(null);
 const mentionMenuEl = ref<HTMLElement | null>(null);
 const selectedMentionIndex = ref(0);
 const isMentionMenuVisible = ref(true);
+const mentionMenuPlacement = ref<"above" | "below">("above");
+const mentionMenuMaxHeight = ref(300);
 const mentionMenuId = `${props.inputId}-mention-menu`;
 const mentionSuggestions = computed(() =>
     getDeviceMentionSuggestions(draft.value, props.deviceList?.items ?? []),
@@ -104,9 +108,46 @@ const mentionDevices = computed(
     () => mentionSuggestions.value?.groups.flatMap((group) => group.devices) ?? [],
 );
 
-watch(mentionSuggestions, () => {
+watch(mentionSuggestions, async () => {
     isMentionMenuVisible.value = true;
     selectedMentionIndex.value = 0;
+    await nextTick();
+    updateMentionMenuPlacement();
+});
+
+function updateMentionMenuPlacement() {
+    const menu = mentionMenuEl.value;
+    const form = inputEl.value?.form;
+    if (!menu || !form) {
+        return;
+    }
+
+    const formRect = form.getBoundingClientRect();
+    const margin = 9;
+    const availableAbove = formRect.top - margin;
+    const availableBelow = window.innerHeight - formRect.bottom - margin;
+
+    mentionMenuPlacement.value =
+        availableBelow >= availableAbove ? "below" : "above";
+    mentionMenuMaxHeight.value = Math.max(
+        0,
+        Math.floor(
+            Math.min(
+                menu.scrollHeight,
+                mentionMenuPlacement.value === "below"
+                    ? availableBelow
+                    : availableAbove,
+            ),
+        ),
+    );
+}
+
+onMounted(() => {
+    window.addEventListener("resize", updateMentionMenuPlacement);
+});
+
+onBeforeUnmount(() => {
+    window.removeEventListener("resize", updateMentionMenuPlacement);
 });
 
 function mentionOptionIndex(device: DeviceListResponse["items"][number]) {
