@@ -6,25 +6,25 @@
                     <h1>定时任务</h1>
                     <p>让 JVS Agent 帮你安排任务、设置提醒，或跟踪更新。</p>
                 </div>
-                <label class="task-filter">
+                <!-- <label class="task-filter">
                     <span class="sr-only">筛选任务</span>
                     <select v-model="filter">
                         <option value="active">活动</option>
                         <option value="paused">已暂停</option>
                         <option value="all">全部</option>
                     </select>
-                </label>
+                </label> -->
             </header>
 
             <form class="task-composer" @submit.prevent="createTask">
-                <button
+                <!-- <button
                     type="button"
                     class="task-composer-plus"
                     aria-label="输入任务描述"
                     @click="focusTaskInput"
                 >
                     ＋
-                </button>
+                </button> -->
                 <label class="sr-only" for="scheduled-task-input">安排任务</label>
                 <textarea
                     id="scheduled-task-input"
@@ -87,7 +87,13 @@
                     @click="toggleRecommendations"
                 >
                     <span id="task-recommendations-title">推荐</span>
-                    <span aria-hidden="true">{{ isRecommendationsExpanded ? '⌄' : '›' }}</span>
+                    <span
+                        class="task-recommendations-toggle-icon"
+                        :class="{ expanded: isRecommendationsExpanded }"
+                        aria-hidden="true"
+                    >
+                        &gt;
+                    </span>
                 </button>
                 <div v-show="isRecommendationsExpanded" class="recommendation-list">
                     <button
@@ -174,10 +180,6 @@ function readTasks(): ScheduledTask[] {
     } catch {
         return []
     }
-}
-
-function focusTaskInput() {
-    taskInputEl.value?.focus()
 }
 
 function toggleRecommendations() {

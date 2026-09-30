@@ -197,6 +197,28 @@ describe('定时任务', () => {
     expect(root.querySelector('.tasks-panel')).not.toBeNull()
     expect(root.textContent).toContain('让 JVS Agent 帮你安排任务')
 
+    const recommendationsToggle = root.querySelector<HTMLButtonElement>('.task-recommendations-toggle')
+    const recommendationsList = root.querySelector<HTMLElement>('.recommendation-list')
+    const recommendationsIcon = recommendationsToggle?.querySelector('.task-recommendations-toggle-icon')
+    expect(recommendationsToggle?.getAttribute('aria-expanded')).toBe('true')
+    expect(recommendationsIcon?.textContent?.trim()).toBe('>')
+    expect(recommendationsIcon?.classList.contains('expanded')).toBe(true)
+    expect(recommendationsList?.style.display).not.toBe('none')
+
+    recommendationsToggle?.click()
+    await nextTick()
+
+    expect(recommendationsToggle?.getAttribute('aria-expanded')).toBe('false')
+    expect(recommendationsIcon?.classList.contains('expanded')).toBe(false)
+    expect(recommendationsList?.style.display).toBe('none')
+
+    recommendationsToggle?.click()
+    await nextTick()
+
+    expect(recommendationsToggle?.getAttribute('aria-expanded')).toBe('true')
+    expect(recommendationsIcon?.classList.contains('expanded')).toBe(true)
+    expect(recommendationsList?.style.display).not.toBe('none')
+
     const input = root.querySelector<HTMLTextAreaElement>('#scheduled-task-input')
     const form = root.querySelector<HTMLFormElement>('.task-composer')
     input!.value = '每天早上 9 点汇总在线和离线设备，并发送状态简报。'
