@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { streamChat, submitApprovalDecision } from './composables/useChatStream'
 import { fetchDevices } from './composables/useDevices'
+import { createScheduledTask, previewScheduledTask } from './composables/useScheduledTasks'
 
 vi.mock('./composables/useChatStream', () => ({
   readConversationId: vi.fn().mockReturnValue(null),
@@ -21,6 +22,34 @@ vi.mock('./composables/useConversations', () => ({
 vi.mock('./composables/useDevices', () => ({
   fetchDevices: vi.fn().mockResolvedValue({ total: 0, items: [] }),
 }))
+
+vi.mock('./composables/useScheduledTasks', () => ({
+  fetchScheduledTasks: vi.fn().mockResolvedValue([]),
+  previewScheduledTask: vi.fn(),
+  createScheduledTask: vi.fn(),
+  setScheduledTaskStatus: vi.fn(),
+  deleteScheduledTask: vi.fn(),
+}))
+
+const scheduleDraft = {
+  title: '设备状态汇总',
+  instructions: '汇总在线和离线设备',
+  schedule_expression: '0 9 * * *',
+  schedule_display: '每天 09:00',
+  timezone: 'Asia/Shanghai',
+  needs_clarification: false,
+  clarification_question: '',
+  warnings: [],
+}
+
+const scheduledTask = {
+  id: 'task-1',
+  title: '每天早上 9 点汇总在线和离线设备',
+  instructions: '每天早上 9 点汇总在线和离线设备，并发送状态简报。',
+  schedule: '每天 09:00',
+  status: 'active' as const,
+  created_at: '2026-10-08T09:00:00+08:00',
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -215,13 +244,23 @@ describe('设备 @ 联想', () => {
     await nextTick()
     expect(input!.value).toBe('@大厅摄像头 ')
 
+    vi.mocked(previewScheduledTask).mockResolvedValue(scheduleDraft)
+    vi.mocked(createScheduledTask).mockResolvedValue({
+      ...scheduledTask,
+      title: '@大厅摄像头',
+      instructions: '@大厅摄像头 ',
+    })
     input!.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter',
       bubbles: true,
       cancelable: true,
     }))
+    await Promise.resolve()
+    await nextTick()
+    await Promise.resolve()
     await nextTick()
 
+    expect(previewScheduledTask).toHaveBeenCalledWith('http://localhost:8000', '@大厅摄像头')
     expect(root.querySelector('.task-item')?.textContent).toContain('@大厅摄像头')
     expect(input!.value).toBe('')
     app.unmount()
@@ -274,14 +313,24 @@ describe('定时任务', () => {
     input!.value = '每天早上 9 点汇总在线和离线设备，并发送状态简报。'
     input!.dispatchEvent(new Event('input', { bubbles: true }))
     await nextTick()
+    vi.mocked(previewScheduledTask).mockResolvedValue(scheduleDraft)
+    vi.mocked(createScheduledTask).mockResolvedValue(scheduledTask)
     form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await Promise.resolve()
+    await nextTick()
+    await Promise.resolve()
     await nextTick()
 
     const task = root.querySelector('.task-item')
     expect(task).not.toBeNull()
     expect(task?.textContent).toContain('每天早上 9 点汇总在线和离线设备')
     expect(task?.textContent).toContain('每天 09:00')
-    expect(localStorage.getItem('jvs-agent-scheduled-tasks')).toContain('每天早上 9 点汇总在线和离线设备')
+    expect(createScheduledTask).toHaveBeenCalledWith(
+      'http://localhost:8000',
+      '每天早上 9 点汇总在线和离线设备，并发送状态简报。',
+      scheduleDraft,
+    )
+    expect(localStorage.getItem('jvs-agent-scheduled-tasks')).toBeNull()
 
     app.unmount()
   })

@@ -354,3 +354,4 @@ GET /api/v1/conversations/{conversation_id}/history
 - [x] 播放视频tool
 - [ ] 创建定时任务，每日简报，报警监控等
 - [x] 历史会话可折叠
+- [ ] 接收报警消息，实现报警联动

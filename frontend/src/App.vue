@@ -259,6 +259,7 @@
         </div>
 
         <ScheduledTasks
+            :api-base-url="API_BASE_URL"
             v-else
             :device-list="deviceList"
             :is-loading-devices="isLoadingDevices"

@@ -113,12 +113,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 
 import AgentComposer from './AgentComposer.vue'
-import type { DeviceListResponse, ScheduledTask, TaskFilter } from '../types'
+import {
+    createScheduledTask,
+    deleteScheduledTask,
+    fetchScheduledTasks,
+    previewScheduledTask,
+    setScheduledTaskStatus,
+} from '../composables/useScheduledTasks'
+import type {
+    DeviceListResponse,
+    ScheduledTask,
+    TaskFilter,
+} from '../types'
 
 interface Props {
+    apiBaseUrl: string
     deviceList: DeviceListResponse | null
     isLoadingDevices: boolean
     deviceError: string
@@ -126,14 +138,13 @@ interface Props {
 
 const props = defineProps<Props>()
 
-const STORAGE_KEY = 'jvs-agent-scheduled-tasks'
-
 const draft = ref('')
 const feedback = ref('')
 const filter = ref<TaskFilter>('active')
 const isRecommendationsExpanded = ref(true)
 const taskComposer = ref<InstanceType<typeof AgentComposer> | null>(null)
-const tasks = ref<ScheduledTask[]>(readTasks())
+const tasks = ref<ScheduledTask[]>([])
+const isLoadingTasks = ref(false)
 
 const recommendations = [
     {
@@ -169,21 +180,17 @@ const filteredTasks = computed(() => {
     return tasks.value.filter((task) => task.status === filter.value)
 })
 
-watch(
-    tasks,
-    (value) => {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
-    },
-    { deep: true },
-)
+onMounted(loadTasks)
 
-function readTasks(): ScheduledTask[] {
+async function loadTasks() {
+    isLoadingTasks.value = true
+    feedback.value = ''
     try {
-        const raw = localStorage.getItem(STORAGE_KEY)
-        const parsed: unknown = raw ? JSON.parse(raw) : []
-        return Array.isArray(parsed) ? parsed as ScheduledTask[] : []
-    } catch {
-        return []
+        tasks.value = await fetchScheduledTasks(props.apiBaseUrl)
+    } catch (error) {
+        feedback.value = error instanceof Error ? error.message : '加载定时任务失败'
+    } finally {
+        isLoadingTasks.value = false
     }
 }
 
@@ -199,71 +206,50 @@ function useRecommendation(recommendation: (typeof recommendations)[number]) {
     })
 }
 
-function inferTime(prompt: string) {
-    const match = prompt.match(/(\d{1,2})(?:[:：](\d{2}))?\s*(?:点|时)/)
-    if (!match) {
-        return ''
-    }
-
-    const hour = Number(match[1])
-    const minute = Number(match[2] ?? 0)
-    if (hour > 23 || minute > 59) {
-        return ''
-    }
-    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
-}
-
-function inferSchedule(prompt: string) {
-    const time = inferTime(prompt)
-    if (/每小时|hourly/i.test(prompt)) {
-        return '每小时'
-    }
-    if (/每天|每日|daily/i.test(prompt)) {
-        return time ? `每天 ${time}` : '每天'
-    }
-    if (/工作日|weekday/i.test(prompt)) {
-        return time ? `工作日 ${time}` : '工作日'
-    }
-    if (/每周|weekly/i.test(prompt)) {
-        const weekday = prompt.match(/(?:周|星期)([一二三四五六日天])/)?.[1]
-        return `${weekday ? `每周${weekday}` : '每周一'}${time ? ` ${time}` : ''}`
-    }
-    if (/每月|monthly/i.test(prompt)) {
-        return time ? `每月 1 日 ${time}` : '每月 1 日'
-    }
-    if (/明天|tomorrow/i.test(prompt)) {
-        return time ? `明天 ${time}` : '明天'
-    }
-    return '待设置'
-}
-
-function createTask() {
+async function createTask() {
     const prompt = draft.value.trim()
     if (!prompt) {
         return
     }
 
-    const title = prompt.split(/[。！？!?\n]/)[0].slice(0, 28) || '新定时任务'
-    tasks.value.unshift({
-        id: crypto.randomUUID(),
-        title,
-        instructions: prompt,
-        schedule: inferSchedule(prompt),
-        status: 'active',
-        createdAt: new Date().toISOString(),
-    })
-    draft.value = ''
-    feedback.value = '定时任务已创建'
-    filter.value = 'active'
+    isLoadingTasks.value = true
+    feedback.value = ''
+    try {
+        const parsed = await previewScheduledTask(props.apiBaseUrl, prompt)
+        if (parsed.needs_clarification) {
+            feedback.value = parsed.clarification_question || '请补充任务执行时间'
+            return
+        }
+        const task = await createScheduledTask(props.apiBaseUrl, prompt, parsed)
+        tasks.value.unshift(task)
+        draft.value = ''
+        feedback.value = '定时任务已创建'
+        filter.value = 'active'
+    } catch (error) {
+        feedback.value = error instanceof Error ? error.message : '创建定时任务失败'
+    } finally {
+        isLoadingTasks.value = false
+    }
 }
 
-function toggleTask(task: ScheduledTask) {
-    task.status = task.status === 'active' ? 'paused' : 'active'
-    feedback.value = task.status === 'active' ? '任务已恢复' : '任务已暂停'
+async function toggleTask(task: ScheduledTask) {
+    const status = task.status === 'active' ? 'paused' : 'active'
+    try {
+        const updated = await setScheduledTaskStatus(props.apiBaseUrl, task.id, status)
+        tasks.value = tasks.value.map((item) => item.id === updated.id ? updated : item)
+        feedback.value = updated.status === 'active' ? '任务已恢复' : '任务已暂停'
+    } catch (error) {
+        feedback.value = error instanceof Error ? error.message : '更新任务状态失败'
+    }
 }
 
-function deleteTask(taskId: string) {
-    tasks.value = tasks.value.filter((task) => task.id !== taskId)
-    feedback.value = '任务已删除'
+async function deleteTask(taskId: string) {
+    try {
+        await deleteScheduledTask(props.apiBaseUrl, taskId)
+        tasks.value = tasks.value.filter((task) => task.id !== taskId)
+        feedback.value = '任务已删除'
+    } catch (error) {
+        feedback.value = error instanceof Error ? error.message : '删除任务失败'
+    }
 }
 </script>

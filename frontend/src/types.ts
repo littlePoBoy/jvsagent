@@ -104,13 +104,37 @@ export interface StreamEvent {
   data: Record<string, unknown>
 }
 
+export interface ScheduleDraft {
+  title: string
+  instructions: string
+  schedule_expression: string
+  schedule_display: string
+  timezone: string
+  needs_clarification: boolean
+  clarification_question: string
+  warnings: string[]
+}
+
 export interface ScheduledTask {
-    id: string
-    title: string
-    instructions: string
-    schedule: string
-    status: 'active' | 'paused'
-    createdAt: string
+  id: string
+  title: string
+  instructions: string
+  schedule: string
+  status: 'active' | 'paused'
+  created_at: string
+  next_run_at?: string | null
+  last_run_at?: string | null
+}
+
+export interface ScheduledTaskRun {
+  id: string
+  task_id: string
+  scheduled_for: string
+  status: 'running' | 'succeeded' | 'failed' | 'blocked' | 'missed'
+  started_at?: string | null
+  finished_at?: string | null
+  result_summary: string
+  error: string
 }
 
 export type TaskFilter = 'active' | 'paused' | 'all'

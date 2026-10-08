@@ -121,20 +121,32 @@ def extract_chunk_content(chunk: Any) -> tuple[str, str]:
     return "".join(text_parts), "".join(reasoning_parts)
 
 
-def build_graph():
+SCHEDULED_TASK_PROMPT = (
+    SYSTEM_PROMPT
+    + """
+
+你现在执行的是无人值守的定时任务。只能查询、汇总和分析信息，不得重启设备、修改设备配置或执行其他写操作。
+请直接给出适合保存为任务运行摘要的最终结果。"""
+)
+
+
+def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYSTEM_PROMPT):
     """构建 Agent 状态图。
 
     流程: START → agent_node → (tool_node | END)
                 tool_node → agent_node
     """
-    tools = all_tools() + [get_retriever_tool()]
+    registered_tools = all_tools()
+    if tool_names is not None:
+        registered_tools = [tool for tool in registered_tools if tool.name in tool_names]
+    tools = registered_tools + [get_retriever_tool()]
     llm = create_llm().bind_tools(tools)
 
     tool_node = ToolNode(tools)
 
     async def agent_node(state: AgentState, config: RunnableConfig):
         """Agent 节点：调用 LLM 决定下一步动作。"""
-        messages = [SystemMessage(content=SYSTEM_PROMPT)] + state["messages"]
+        messages = [SystemMessage(content=system_prompt)] + state["messages"]
         logger.info("Agent 调用 LLM: messages=%d", len(messages))
         response = await stream_llm_response(llm, messages, config)
         tool_calls = getattr(response, "tool_calls", None) or []
@@ -168,6 +180,7 @@ def build_graph():
 
 # 全局 agent 实例
 agent = None
+scheduled_agent = None
 
 
 def get_agent():
@@ -181,6 +194,22 @@ def get_agent():
         )
         agent = build_graph()
     return agent
+
+
+def get_scheduled_agent():
+    """获取只允许只读工具的定时任务 Agent。"""
+    global scheduled_agent
+    if scheduled_agent is None:
+        logger.info("创建定时任务 Agent: model=%s", settings.doubao_model)
+        scheduled_agent = build_graph(
+            tool_names={
+                "list_devices",
+                "get_device_details",
+                "inspect_device_scene",
+            },
+            system_prompt=SCHEDULED_TASK_PROMPT,
+        )
+    return scheduled_agent
 
 
 def register_approval_interrupts(
@@ -233,9 +262,7 @@ async def stream_agent_events(
         state.get("conversation_id", "") if isinstance(state, dict) else ""
     )
     thread_id = (
-        str(config.get("configurable", {}).get("thread_id", ""))
-        if config is not None
-        else ""
+        str(config.get("configurable", {}).get("thread_id", "")) if config is not None else ""
     )
     try:
         async for mode, data in stream:

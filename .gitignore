@@ -12,6 +12,7 @@ wheels/
 node_modules/
 .ruff_cache/
 .pytest_cache/
+.coverage
 .env
 
 knowledge
@@ -24,3 +25,5 @@ websdk
 
 frontend/dist
 frontend/node_modules
+data/
+docs

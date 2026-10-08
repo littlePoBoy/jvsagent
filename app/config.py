@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # 会话管理
     max_context_turns: int = 20
 
+    # 定时任务
+    scheduled_tasks_db_path: str = "data/scheduled-tasks.db"
+
     # 日志
     log_level: str = "INFO"
 

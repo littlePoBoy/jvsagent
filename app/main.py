@@ -2,32 +2,47 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
+from app.api.scheduled_tasks import router as scheduled_tasks_router
 from app.config import settings
 from app.logging import setup_logging
+from app.scheduling.service import scheduled_task_scheduler
 
 setup_logging(settings.log_level)
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    scheduled_task_scheduler.start()
+    try:
+        yield
+    finally:
+        scheduled_task_scheduler.shutdown()
+
 
 app = FastAPI(
     title="JVS Agent",
     description="智能设备管理 Agent API",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
 
 app.include_router(router, prefix="/api/v1")
+app.include_router(scheduled_tasks_router, prefix="/api/v1")
 
 logger.info("应用启动 log_level=%s", settings.log_level)
 
