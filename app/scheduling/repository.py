@@ -118,6 +118,24 @@ class ScheduledTaskRepository:
             )
         return self.get_task(task_id)
 
+    def list_latest_runs(self) -> dict[str, ScheduledTaskRun]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM (
+                    SELECT
+                        *,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY task_id
+                            ORDER BY julianday(scheduled_for) DESC
+                        ) AS run_rank
+                    FROM scheduled_task_runs
+                )
+                WHERE run_rank = 1
+                """
+            ).fetchall()
+        return {row["task_id"]: self._run_from_row(row) for row in rows}
+
     def delete_task(self, task_id: str) -> bool:
         with self._connection() as connection:
             cursor = connection.execute("DELETE FROM scheduled_tasks WHERE id = ?", (task_id,))

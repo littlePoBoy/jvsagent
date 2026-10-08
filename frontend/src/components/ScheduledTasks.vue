@@ -60,6 +60,14 @@
                             </div>
                         </div>
                         <div class="task-actions">
+                            <button
+                                type="button"
+                                class="task-history-toggle"
+                                :aria-expanded="expandedTaskId === task.id"
+                                @click="toggleTaskHistory(task.id)"
+                            >
+                                执行记录
+                            </button>
                             <button type="button" @click="toggleTask(task)">
                                 {{ task.status === 'active' ? '暂停' : '恢复' }}
                             </button>
@@ -67,6 +75,27 @@
                                 删除
                             </button>
                         </div>
+                        <section v-if="expandedTaskId === task.id" class="task-history">
+                            <p v-if="isLoadingRuns">正在加载执行记录…</p>
+                            <ol v-else class="task-run-list">
+                                <li
+                                    v-for="run in taskRuns"
+                                    :key="run.id"
+                                    :class="['task-run-item', `is-${run.status}`]"
+                                >
+                                    <div class="task-run-meta">
+                                        <strong>
+                                            {{ formatRunTime(run.finished_at || run.scheduled_for) }}
+                                        </strong>
+                                        <span>{{ runStatusLabel(run.status) }}</span>
+                                    </div>
+                                    <p>{{ run.result_summary || run.error || '没有执行结果' }}</p>
+                                </li>
+                                <li v-if="taskRuns.length === 0" class="task-run-empty">
+                                    还没有执行记录
+                                </li>
+                            </ol>
+                        </section>
                     </li>
                 </ol>
             </section>
@@ -113,12 +142,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    ref,
+} from 'vue'
 
 import AgentComposer from './AgentComposer.vue'
 import {
     createScheduledTask,
     deleteScheduledTask,
+    fetchScheduledTaskRuns,
     fetchScheduledTasks,
     previewScheduledTask,
     setScheduledTaskStatus,
@@ -126,6 +162,7 @@ import {
 import type {
     DeviceListResponse,
     ScheduledTask,
+    ScheduledTaskRun,
     TaskFilter,
 } from '../types'
 
@@ -140,11 +177,15 @@ const props = defineProps<Props>()
 
 const draft = ref('')
 const feedback = ref('')
-const filter = ref<TaskFilter>('active')
+const filter = ref<TaskFilter>('all')
 const isRecommendationsExpanded = ref(true)
 const taskComposer = ref<InstanceType<typeof AgentComposer> | null>(null)
 const tasks = ref<ScheduledTask[]>([])
+const taskRuns = ref<ScheduledTaskRun[]>([])
+const expandedTaskId = ref<string | null>(null)
 const isLoadingTasks = ref(false)
+const isLoadingRuns = ref(false)
+let refreshTimer: number | undefined
 
 const recommendations = [
     {
@@ -180,7 +221,15 @@ const filteredTasks = computed(() => {
     return tasks.value.filter((task) => task.status === filter.value)
 })
 
-onMounted(loadTasks)
+onMounted(() => {
+    void loadTasks()
+    refreshTimer = window.setInterval(() => void loadTasks(), 30_000)
+})
+onBeforeUnmount(() => {
+    if (refreshTimer !== undefined) {
+        window.clearInterval(refreshTimer)
+    }
+})
 
 async function loadTasks() {
     isLoadingTasks.value = true
@@ -191,6 +240,45 @@ async function loadTasks() {
         feedback.value = error instanceof Error ? error.message : '加载定时任务失败'
     } finally {
         isLoadingTasks.value = false
+    }
+}
+
+function formatRunTime(value: string) {
+    return new Date(value).toLocaleString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+    })
+}
+
+function runStatusLabel(status: ScheduledTaskRun['status']) {
+    const labels: Record<ScheduledTaskRun['status'], string> = {
+        running: '执行中',
+        succeeded: '成功',
+        failed: '失败',
+        blocked: '已阻止',
+        missed: '已错过',
+    }
+    return labels[status]
+}
+
+async function toggleTaskHistory(taskId: string) {
+    if (expandedTaskId.value === taskId) {
+        expandedTaskId.value = null
+        taskRuns.value = []
+        return
+    }
+
+    expandedTaskId.value = taskId
+    isLoadingRuns.value = true
+    try {
+        taskRuns.value = await fetchScheduledTaskRuns(props.apiBaseUrl, taskId)
+    } catch (error) {
+        feedback.value = error instanceof Error ? error.message : '加载执行记录失败'
+        taskRuns.value = []
+    } finally {
+        isLoadingRuns.value = false
     }
 }
 

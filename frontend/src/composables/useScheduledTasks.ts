@@ -1,4 +1,9 @@
-import type { ScheduleDraft, ScheduledTask, TaskFilter } from '../types'
+import type {
+  ScheduleDraft,
+  ScheduledTask,
+  ScheduledTaskRun,
+  TaskFilter,
+} from '../types'
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
@@ -44,10 +49,21 @@ export async function fetchScheduledTasks(
   filter: TaskFilter = 'all',
 ): Promise<ScheduledTask[]> {
   const query = filter === 'all' ? '' : `?status=${filter}`
+  console.info("query",query)
   const response = await requestJson<{ tasks: ScheduledTask[] }>(
     `${apiBaseUrl}/api/v1/scheduled-tasks${query}`,
   )
   return response.tasks
+}
+
+export async function fetchScheduledTaskRuns(
+  apiBaseUrl: string,
+  taskId: string,
+): Promise<ScheduledTaskRun[]> {
+  const response = await requestJson<{ runs: ScheduledTaskRun[] }>(
+    `${apiBaseUrl}/api/v1/scheduled-tasks/${encodeURIComponent(taskId)}/runs`,
+  )
+  return response.runs
 }
 
 export function setScheduledTaskStatus(

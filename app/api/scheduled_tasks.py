@@ -33,6 +33,7 @@ class ScheduledTaskResponse(BaseModel):
     created_at: str
     next_run_at: str | None = None
     last_run_at: str | None = None
+    last_run: ScheduledTaskRunResponse | None = None
 
 
 class ScheduledTaskListResponse(BaseModel):
@@ -54,7 +55,10 @@ class ScheduledTaskRunListResponse(BaseModel):
     runs: list[ScheduledTaskRunResponse]
 
 
-def to_task_response(task: ScheduledTask) -> ScheduledTaskResponse:
+def to_task_response(
+    task: ScheduledTask,
+    last_run: ScheduledTaskRun | None = None,
+) -> ScheduledTaskResponse:
     return ScheduledTaskResponse(
         id=task.id,
         title=task.title,
@@ -64,6 +68,7 @@ def to_task_response(task: ScheduledTask) -> ScheduledTaskResponse:
         created_at=task.created_at.isoformat(),
         next_run_at=task.next_run_at.isoformat() if task.next_run_at else None,
         last_run_at=task.last_run_at.isoformat() if task.last_run_at else None,
+        last_run=to_run_response(last_run) if last_run else None,
     )
 
 
@@ -100,8 +105,12 @@ def create_schedule(body: ScheduledTaskCreateRequest) -> ScheduledTaskResponse:
 
 @router.get("", response_model=ScheduledTaskListResponse)
 def list_schedules(status: TaskStatus | None = None) -> ScheduledTaskListResponse:
+    latest_runs = task_service.list_latest_runs()
     return ScheduledTaskListResponse(
-        tasks=[to_task_response(task) for task in task_service.list_tasks(status)]
+        tasks=[
+            to_task_response(task, latest_runs.get(task.id))
+            for task in task_service.list_tasks(status)
+        ]
     )
 
 

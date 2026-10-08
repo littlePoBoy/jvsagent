@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.main import app
-from app.scheduling.models import ScheduleDraft, ScheduledTask, TaskStatus
+from app.scheduling.models import ScheduleDraft, ScheduledTask, ScheduledTaskRun, TaskStatus
 from app.scheduling.parser import parse_schedule_prompt, validate_schedule_draft
 from app.scheduling.repository import ScheduledTaskRepository
 from app.scheduling.runner import run_scheduled_task
@@ -206,6 +206,7 @@ def test_scheduled_task_api_crud_and_manual_run(tmp_path: Path):
     fake_service = MagicMock()
     fake_service.create_task.return_value = task
     fake_service.list_tasks.return_value = [task]
+    fake_service.list_latest_runs.return_value = {}
     fake_service.set_task_status.return_value = make_task(status=TaskStatus.PAUSED)
     fake_service.delete_task.return_value = None
     fake_service.run_task = AsyncMock(
@@ -242,3 +243,64 @@ def test_scheduled_task_api_crud_and_manual_run(tmp_path: Path):
     assert paused.json()["status"] == "paused"
     assert deleted.status_code == 204
     assert manual_run.status_code == 201
+
+
+def test_repository_returns_latest_run_for_each_task(tmp_path: Path):
+    repository = ScheduledTaskRepository(tmp_path / "scheduled-tasks.db")
+    repository.initialize()
+    task = make_task()
+    repository.create_task(task)
+    repository.create_run(task.id, "2026-10-07T09:00:00+08:00")
+    repository.update_run(
+        repository.list_runs(task.id)[0].id,
+        status="failed",
+        finished_at="2026-10-07T09:00:01+08:00",
+        error="设备平台超时",
+    )
+    repository.create_run(task.id, "2026-10-08T09:00:00+08:00")
+    repository.update_run(
+        repository.list_runs(task.id)[0].id,
+        status="succeeded",
+        finished_at="2026-10-08T09:00:02+08:00",
+        result_summary="设备状态正常",
+    )
+
+    latest_runs = repository.list_latest_runs()
+
+    assert latest_runs[task.id].status == "succeeded"
+    assert latest_runs[task.id].result_summary == "设备状态正常"
+
+
+def test_scheduled_task_api_returns_last_run():
+    task = make_task()
+    run = ScheduledTaskRun(
+        id="run-1",
+        task_id=task.id,
+        scheduled_for=datetime.fromisoformat("2026-10-08T09:00:00+08:00"),
+        status="succeeded",
+        started_at=datetime.fromisoformat("2026-10-08T09:00:00+08:00"),
+        finished_at=datetime.fromisoformat("2026-10-08T09:00:02+08:00"),
+        result_summary="设备状态正常",
+    )
+    fake_service = MagicMock()
+    fake_service.list_tasks.return_value = [task]
+    fake_service.list_latest_runs.return_value = {task.id: run}
+
+    with (
+        patch("app.api.scheduled_tasks.task_service", fake_service),
+        patch("app.main.scheduled_task_scheduler"),
+    ):
+        with TestClient(app) as client:
+            response = client.get("/api/v1/scheduled-tasks")
+
+    assert response.status_code == 200
+    assert response.json()["tasks"][0]["last_run"] == {
+        "id": "run-1",
+        "task_id": "task-1",
+        "scheduled_for": "2026-10-08T09:00:00+08:00",
+        "status": "succeeded",
+        "started_at": "2026-10-08T09:00:00+08:00",
+        "finished_at": "2026-10-08T09:00:02+08:00",
+        "result_summary": "设备状态正常",
+        "error": "",
+    }

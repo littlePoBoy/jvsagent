@@ -124,6 +124,7 @@ export interface ScheduledTask {
   created_at: string
   next_run_at?: string | null
   last_run_at?: string | null
+  last_run?: ScheduledTaskRun | null
 }
 
 export interface ScheduledTaskRun {

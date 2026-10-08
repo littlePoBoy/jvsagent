@@ -3,11 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createScheduledTask,
   deleteScheduledTask,
+  fetchScheduledTaskRuns,
   fetchScheduledTasks,
   previewScheduledTask,
   setScheduledTaskStatus,
 } from './useScheduledTasks'
-import type { ScheduleDraft, ScheduledTask } from '../types'
+import type { ScheduleDraft, ScheduledTask, ScheduledTaskRun } from '../types'
 
 const task: ScheduledTask = {
   id: 'task-1',
@@ -64,6 +65,27 @@ describe('定时任务接口', () => {
       status: 'paused',
     })
     await expect(deleteScheduledTask('http://localhost:8000', 'task-1')).resolves.toBeUndefined()
+  })
+
+  it('获取任务执行记录', async () => {
+    const runs: ScheduledTaskRun[] = [
+      {
+        id: 'run-1',
+        task_id: 'task-1',
+        scheduled_for: '2026-10-08T09:00:00+08:00',
+        status: 'succeeded',
+        started_at: '2026-10-08T09:00:00+08:00',
+        finished_at: '2026-10-08T09:00:02+08:00',
+        result_summary: '设备状态正常',
+        error: '',
+      },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ runs }), { status: 200 })),
+    )
+
+    await expect(fetchScheduledTaskRuns('http://localhost:8000', 'task-1')).resolves.toEqual(runs)
   })
 
   it('接口失败时保留状态码', async () => {

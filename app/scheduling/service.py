@@ -94,6 +94,9 @@ class ScheduledTaskService:
             raise RuntimeError("任务运行记录创建失败")
         return run
 
+    def list_latest_runs(self) -> dict[str, ScheduledTaskRun]:
+        return self.repository.list_latest_runs()
+
     def list_runs(self, task_id: str) -> list[ScheduledTaskRun]:
         if self.repository.get_task(task_id) is None:
             raise KeyError(task_id)
