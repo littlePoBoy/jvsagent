@@ -34,8 +34,9 @@ class Settings(BaseSettings):
     # 会话管理
     max_context_turns: int = 20
 
-    # 定时任务
+    # SQLite
     scheduled_tasks_db_path: str = "data/scheduled-tasks.db"
+    conversations_db_path: str = "data/conversations.db"
 
     # 日志
     log_level: str = "INFO"

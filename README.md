@@ -352,6 +352,8 @@ GET /api/v1/conversations/{conversation_id}/history
 - [ ] 可视化展示agent调用链，token，耗时等
 - [x] 设备重启，固件升级，通过human-in-the-loop实现
 - [x] 播放视频tool
-- [ ] 创建定时任务，每日简报，报警监控等
+- [x] 创建定时任务，每日简报，报警监控等
 - [x] 历史会话可折叠
 - [ ] 接收报警消息，实现报警联动
+- [x] 会话记录存入sqlite
+- [ ] 登录认证
