@@ -78,11 +78,11 @@ def cloudsee_api_request(path: str, json: dict | None = None) -> dict:
         "X-Token": token,
     }
 
-    logger.info("慧视云 API 请求: POST %s", url)
+    logger.info("慧视云 API 请求: POST %s parameters=%s", url,json)
     try:
         with httpx.Client(timeout=15.0, verify=False) as client:
             resp = client.post(url, json=json or {}, headers=headers)
-            logger.info("慧视云 API 响应: POST %s status=%s", url, resp.status_code)
+            logger.info("慧视云 API 响应: POST %s status=%s respBody=%s", url, resp.status_code,resp.content)
             resp.raise_for_status()
             return resp.json()
     except httpx.ConnectError:
