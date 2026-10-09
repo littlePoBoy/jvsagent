@@ -1,5 +1,5 @@
 <template>
-    <form class="composer-form" @submit.prevent="emit('submit')">
+    <form class="composer-form" @submit.prevent="submitComposer">
         <label class="sr-only" :for="inputId">{{ label }}</label>
         <div
             v-if="isMentionMenuVisible && mentionSuggestions"
@@ -72,7 +72,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import type { DeviceListResponse } from "../types";
-import { getDeviceMentionSuggestions } from "../utils/deviceMentions";
+import {
+    getDeviceMentionSuggestions,
+    replaceDeviceMentionsWithSn,
+} from "../utils/deviceMentions";
 
 interface Props {
     inputId: string;
@@ -90,7 +93,7 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const emit = defineEmits<{
-    submit: [];
+    submit: [message: string];
 }>();
 
 const draft = defineModel<string>({ required: true });
@@ -193,6 +196,16 @@ function selectMention(device: DeviceListResponse["items"][number]) {
     });
 }
 
+function submitComposer() {
+    emit(
+        "submit",
+        replaceDeviceMentionsWithSn(
+            draft.value,
+            props.deviceList?.items ?? [],
+        ),
+    );
+}
+
 function handleComposerKeydown(event: KeyboardEvent) {
     const suggestions = mentionSuggestions.value;
     const canSelect =
@@ -224,7 +237,7 @@ function handleComposerKeydown(event: KeyboardEvent) {
     }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        emit("submit");
+        submitComposer();
     }
 }
 

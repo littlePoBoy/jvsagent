@@ -48,3 +48,28 @@ export function getDeviceMentionSuggestions(
     ].filter((group) => group.devices.length > 0),
   }
 }
+
+export function replaceDeviceMentionsWithSn(
+  value: string,
+  devices: DeviceListItem[],
+): string {
+  const replacements = new Map<string, string>()
+  for (const device of devices) {
+    const name = String(device.deviceName ?? '').trim()
+    const sn = String(device.deviceSn ?? '').trim()
+    if (name.length > 0 && sn.length > 0 && name !== sn && !replacements.has(name)) {
+      replacements.set(name, sn)
+    }
+  }
+
+  const names = [...replacements.keys()].sort((a, b) => b.length - a.length)
+  if (names.length === 0) {
+    return value
+  }
+
+  const pattern = new RegExp(
+    `@(${names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+    'g',
+  )
+  return value.replace(pattern, (_match, name: string) => `@${replacements.get(name)}`)
+}

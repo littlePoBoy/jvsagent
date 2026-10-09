@@ -294,8 +294,8 @@ function useRecommendation(recommendation: (typeof recommendations)[number]) {
     })
 }
 
-async function createTask() {
-    const prompt = draft.value.trim()
+async function createTask(submittedPrompt: string) {
+    const prompt = submittedPrompt.trim()
     if (!prompt) {
         return
     }

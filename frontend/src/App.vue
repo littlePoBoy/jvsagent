@@ -541,8 +541,9 @@ function startNewConversation() {
     error.value = "";
 }
 
-async function sendMessage() {
-    const message = input.value.trim();
+async function sendMessage(submittedMessage: string) {
+    const displayMessage = input.value.trim();
+    const message = submittedMessage.trim();
     if (!message || isStreaming.value || isLoadingHistory.value) {
         return;
     }
@@ -552,7 +553,7 @@ async function sendMessage() {
     messages.value.push({
         id: crypto.randomUUID(),
         role: "user",
-        content: message,
+        content: displayMessage || message,
     });
     const assistantMessage = reactive<ChatMessage>({
         id: crypto.randomUUID(),

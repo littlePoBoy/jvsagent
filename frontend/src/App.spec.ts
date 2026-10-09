@@ -170,7 +170,7 @@ describe('历史会话导航', () => {
 })
 
 describe('设备 @ 联想', () => {
-  it('展示设备名称和 SN，选中后在输入框中插入设备名称', async () => {
+  it('输入框显示设备名称，提交给后台时使用设备 SN', async () => {
     vi.mocked(fetchDevices).mockResolvedValue({
       total: 1,
       page: 1,
@@ -185,6 +185,10 @@ describe('设备 @ 联想', () => {
 
     const root = document.createElement('div')
     document.body.append(root)
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: vi.fn(),
+    })
     const app = createApp(App)
     app.mount(root)
     await nextTick()
@@ -203,6 +207,17 @@ describe('设备 @ 联想', () => {
     await nextTick()
 
     expect(input!.value).toBe('@大厅摄像头 ')
+
+    const form = root.querySelector<HTMLFormElement>('.composer form')
+    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await nextTick()
+    await Promise.resolve()
+
+    expect(input!.value).toBe('')
+    expect(root.textContent).toContain('@大厅摄像头')
+    expect(streamChat).toHaveBeenCalledWith(
+      expect.objectContaining({ message: '@camera-001' }),
+    )
     app.unmount()
   })
 
@@ -260,7 +275,7 @@ describe('设备 @ 联想', () => {
     await Promise.resolve()
     await nextTick()
 
-    expect(previewScheduledTask).toHaveBeenCalledWith('http://localhost:8000', '@大厅摄像头')
+    expect(previewScheduledTask).toHaveBeenCalledWith('http://localhost:8000', '@camera-001')
     expect(root.querySelector('.task-item')?.textContent).toContain('@大厅摄像头')
     expect(input!.value).toBe('')
     app.unmount()
