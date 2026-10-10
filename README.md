@@ -47,7 +47,7 @@ source ~/.zshrc    # macOS
 
 ```bash
 uv --version
-# 应该显示类似: uv 0.x.x
+# 本地版本可以是 uv 0.x.x；Docker 构建固定使用 uv 0.12.10
 ```
 
 ### 3. 克隆项目并安装依赖
@@ -76,22 +76,36 @@ cp .env.example .env
 nano .env   # 或用你喜欢的编辑器
 ```
 
-你需要填的关键配置：
+下面是 `.env.example` 中的配置项。标为“是”的变量在对应功能启用时需要填写；其他变量可以先使用默认值或模板值。
 
-```env
-# 豆包 API Key（必须）— 在火山引擎控制台获取
-DOUBAO_API_KEY=你的api-key
-
-# Milvus 地址（RAG 知识库需要）
-MILVUS_URI=http://localhost:19530
-
-# 设备平台 API（暂时不用改，用占位地址即可）
-DEVICE_API_BASE_URL=http://localhost:8080/api/v1
-```
+<!-- AUTO-GENERATED: env -->
+| 变量 | 必填 | 用途 | 示例 |
+|------|------|------|------|
+| `DOUBAO_API_KEY` | 是（对话） | 豆包/OpenAI 兼容模型 API Key | `your-api-key-here` |
+| `DOUBAO_BASE_URL` | 否 | 模型 API 地址 | `https://ark.cn-beijing.volces.com/api/v3` |
+| `DOUBAO_MODEL` | 否 | 对话模型名称 | `doubao-seed-2-1-lite-260915` |
+| `MILVUS_URI` | RAG 使用时 | Milvus 服务地址 | `http://localhost:19530` |
+| `MILVUS_DB` | 否 | Milvus 数据库名，留空使用默认库 | `zfx` |
+| `MILVUS_COLLECTION` | RAG 使用时 | Milvus collection 名称 | `knowledge_base` |
+| `MILVUS_USER` | 否 | Milvus 用户名 | `root` |
+| `MILVUS_PASSWORD` | 否 | Milvus 密码 | `your-milvus-password` |
+| `DEVICE_API_BASE_URL` | 设备工具使用时 | 设备平台 API 地址；容器内请填写实际服务地址 | `http://device-api.internal/api/v1` |
+| `DEVICE_API_KEY` | 设备 API 需要鉴权时 | 设备平台 API Key | `your-device-api-key` |
+| `CLOUDSEE_BASE_URL` | 慧视云工具使用时 | 慧视云开放平台地址 | `https://openapi.cloudsee.com` |
+| `CLOUDSEE_APP_KEY` | 慧视云工具使用时 | 慧视云 App Key | `your-app-key` |
+| `CLOUDSEE_APP_SECRET` | 慧视云工具使用时 | 慧视云 App Secret | `your-app-secret` |
+| `EMBEDDING_MODEL` | RAG 使用时 | Embedding 模型名称 | `doubao-embedding` |
+| `EMBEDDING_BASE_URL` | RAG 使用时 | Embedding API 地址 | `https://ark.cn-beijing.volces.com/api/v3` |
+| `EMBEDDING_CONCURRENCY` | 否 | 文档向量化并发数 | `8` |
+| `EMBEDDING_DIMENSIONS` | RAG 使用时 | 向量维度，需匹配 Milvus collection | `1024` |
+| `LOG_LEVEL` | 否 | 日志级别 | `DEBUG`、`INFO`、`WARNING`、`ERROR` |
+<!-- /AUTO-GENERATED -->
 
 > **什么是 .env 文件？**
 > 它是一个存放配置（如 API Key、密码）的文件。
 > 程序启动时会自动读取它。这个文件不会被 git 上传，所以密钥是安全的。
+
+> **Docker 网络提示：** 容器内的 `localhost` 指向容器本身。Docker 部署时请将 `MILVUS_URI`、`DEVICE_API_BASE_URL` 等地址配置为实际可达的服务地址；`.env.example` 中的 `localhost` 仅适用于本地开发。
 
 ### 5. 启动服务
 
@@ -163,6 +177,54 @@ curl -X POST http://localhost:8000/api/v1/chat \
 
 ---
 
+<!-- AUTO-GENERATED: docker -->
+## Docker 部署
+
+项目使用单镜像多阶段构建，最终镜像同时包含：
+
+- Vue 3 前端构建产物，由 Nginx 提供静态文件
+- FastAPI 后端，由 Supervisor 管理
+- Nginx 将 `/api/` 和 `/health` 代理到容器内部的 Uvicorn
+
+版本和缓存策略由 `Dockerfile` 统一管理：
+
+| 组件 | 固定版本 | 说明 |
+|------|----------|------|
+| Python | `3.10.15` | 后端运行时 |
+| Node.js | `22.14.0` | 前端构建 |
+| uv | `0.12.10` | Python 依赖安装 |
+
+构建镜像：
+
+```bash
+docker build -t jvs-agent .
+```
+
+运行容器：
+
+```bash
+docker run --rm \
+  --env-file .env \
+  -p 8080:8080 \
+  jvs-agent
+```
+
+运行后访问 `http://localhost:8080`。容器端口分配如下：
+
+| 路径 | 处理方 | 说明 |
+|------|--------|------|
+| `/` | Nginx | Vue 前端入口 |
+| `/assets/*`、`/websdk/*` | Nginx | 前端静态资源 |
+| `/api/*` | FastAPI | Agent、设备、知识库和定时任务接口 |
+| `/health` | FastAPI | 健康检查 |
+
+本地开发仍使用 `http://localhost:8000` 启动 FastAPI；Docker 部署使用 `8080` 端口对外提供前后端服务。
+
+> Docker 构建默认让前端使用相对 API 地址，由 Nginx 进行同源代理。如果前后端需要分域部署，可在构建时传入 `--build-arg VITE_API_BASE_URL=http://你的后端地址`。
+<!-- /AUTO-GENERATED -->
+
+---
+
 ## 项目结构
 
 ```
@@ -195,9 +257,14 @@ jvsAgent/
 │   ├── src/App.vue               # 聊天页面和流式消息展示
 │   ├── src/composables/          # 前端组合式逻辑（SSE 流式请求）
 │   └── package.json              # 前端依赖和开发命令
+├── docker/                       # Docker 运行配置
+│   ├── nginx.conf                # Nginx 静态文件和反向代理配置
+│   └── supervisord.conf          # Nginx / Uvicorn 进程管理配置
 ├── knowledge/                    # 知识库文档（放这里会被 RAG 索引）
 │   └── device-guide.md           # 设备管理平台集成指南
 ├── tests/                        # 测试代码
+├── Dockerfile                    # 前后端单镜像多阶段构建
+├── .dockerignore                 # Docker 构建上下文排除规则
 ├── pyproject.toml                # 项目配置和依赖列表
 ├── .env.example                  # 环境变量模板
 └── CLAUDE.md                     # Claude Code 开发指导
@@ -263,6 +330,21 @@ START → Agent 思考 → 需要工具？ → 调用工具 → Agent 再思考 
 
 ## 常用开发命令
 
+<!-- AUTO-GENERATED: commands -->
+| 命令 | 用途 |
+|------|------|
+| `uv sync --extra dev` | 安装后端依赖和开发工具 |
+| `uv run uvicorn app.main:app --reload` | 启动后端开发服务 |
+| `uv run pytest` | 运行后端测试 |
+| `uv run ruff check .` | 检查 Python 代码 |
+| `uv run ruff format .` | 格式化 Python 代码 |
+| `cd frontend && npm run dev` | 启动前端开发服务 |
+| `cd frontend && npm run build` | 构建前端生产产物并进行类型检查 |
+| `cd frontend && npm test` | 运行前端测试 |
+| `cd frontend && npm run preview` | 本地预览前端构建产物 |
+| `docker build -t jvs-agent .` | 构建前后端单镜像 |
+<!-- /AUTO-GENERATED -->
+
 ```bash
 # 启动开发服务（修改代码自动重启）
 uv run uvicorn app.main:app --reload
@@ -292,6 +374,28 @@ uv add --dev 包名
 ---
 
 ## API 接口说明
+
+<!-- AUTO-GENERATED: api -->
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| `GET` | `/api/v1/devices` | 查询设备列表 |
+| `GET` | `/api/v1/devices/{device_sn}` | 查询设备详情 |
+| `POST` | `/api/v1/chat` | 同步发送 Agent 消息 |
+| `POST` | `/api/v1/chat/stream` | 以 SSE 流式接收 Agent 回复 |
+| `GET` | `/api/v1/conversations` | 获取会话列表 |
+| `GET` | `/api/v1/conversations/{conversation_id}/history` | 获取会话历史 |
+| `POST` | `/api/v1/approvals/{approval_id}/decision` | 提交敏感操作审批结果 |
+| `POST` | `/api/v1/knowledge/upload` | 上传知识库文档 |
+| `POST` | `/api/v1/knowledge/ingest` | 导入 `knowledge/` 目录文档 |
+| `POST` | `/api/v1/scheduled-tasks/preview` | 预览定时任务草稿 |
+| `POST` | `/api/v1/scheduled-tasks` | 创建定时任务 |
+| `GET` | `/api/v1/scheduled-tasks` | 查询定时任务 |
+| `POST` | `/api/v1/scheduled-tasks/{task_id}/pause` | 暂停定时任务 |
+| `POST` | `/api/v1/scheduled-tasks/{task_id}/resume` | 恢复定时任务 |
+| `DELETE` | `/api/v1/scheduled-tasks/{task_id}` | 删除定时任务 |
+| `POST` | `/api/v1/scheduled-tasks/{task_id}/runs` | 立即执行定时任务 |
+| `GET` | `/api/v1/scheduled-tasks/{task_id}/runs` | 查询定时任务执行记录 |
+<!-- /AUTO-GENERATED -->
 
 ### 发送消息
 
