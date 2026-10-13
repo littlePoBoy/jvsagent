@@ -27,3 +27,6 @@ frontend/dist
 frontend/node_modules
 data/
 docs
+!docs/
+docs/*
+!docs/agent-observability-phoenix.md
