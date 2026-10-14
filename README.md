@@ -16,18 +16,18 @@
 
 ### 1. 安装 Python（如果还没有）
 
-本项目需要 Python 3.10 或更高版本。
+本项目需要 Python 3.14 或更高版本。
 
 ```bash
 # 检查是否已安装 Python
 python3 --version
 
-# 如果显示 3.10 以上，可以跳过这一步
+# 如果显示 3.14 以上，可以跳过这一步
 # 否则需要安装：
 # Ubuntu/Debian:
-sudo apt update && sudo apt install python3.10
+sudo apt update && sudo apt install python3.14
 # macOS (用 Homebrew):
-brew install python@3.10
+brew install python@3.14
 ```
 
 ### 2. 安装 uv（Python 包管理工具）
@@ -190,7 +190,7 @@ curl -X POST http://localhost:8000/api/v1/chat \
 
 | 组件 | 固定版本 | 说明 |
 |------|----------|------|
-| Python | `3.10.15` | 后端运行时 |
+| Python | `3.14.7` | 后端运行时 |
 | Node.js | `22.14.0` | 前端构建 |
 | uv | `0.12.10` | Python 依赖安装 |
 

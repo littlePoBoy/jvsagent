@@ -3,10 +3,10 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from langchain_community.document_loaders import DirectoryLoader, PyPDFLoader, TextLoader
 from langchain_core.documents import Document
+from pypdf import PdfReader
 
-"""文档加载器，支持 Markdown 和 PDF。"""
+"""文档加载器，支持 Markdown、TXT 和 PDF。"""
 
 logger = logging.getLogger(__name__)
 
@@ -32,27 +32,45 @@ def load_documents(source_dir: str = "knowledge") -> list[Document]:
 
     documents = []
 
-    # 加载 Markdown 文件
-    md_loader = DirectoryLoader(
-        source_dir,
-        glob="**/*.md",
-        loader_cls=TextLoader,
-        loader_kwargs={"encoding": "utf-8"},
-        show_progress=False,
-    )
-    documents.extend(md_loader.load())
+    for pattern in ("**/*.md", "**/*.txt"):
+        for file_path in sorted(path.glob(pattern)):
+            documents.append(_load_text_file(file_path))
 
-    # 加载 PDF 文件
-    pdf_loader = DirectoryLoader(
-        source_dir,
-        glob="**/*.pdf",
-        loader_cls=PyPDFLoader,
-        show_progress=False,
-    )
-    documents.extend(pdf_loader.load())
+    for file_path in sorted(path.glob("**/*.pdf")):
+        documents.extend(_load_pdf_file(file_path))
 
     logger.info("文档加载完成: count=%d", len(documents))
     for doc in documents:
         source = doc.metadata.get("source", "unknown")
         logger.debug("已加载: source=%s chars=%d", source, len(doc.page_content))
+    return documents
+
+
+def _load_text_file(file_path: Path) -> Document:
+    """加载 UTF-8 文本文件。"""
+    return Document(
+        page_content=file_path.read_text(encoding="utf-8"),
+        metadata={"source": str(file_path)},
+    )
+
+
+def _load_pdf_file(file_path: Path) -> list[Document]:
+    """使用 pypdf 按页加载 PDF 文件。"""
+    reader = PdfReader(file_path)
+    total_pages = len(reader.pages)
+    documents = []
+
+    for page_index, page in enumerate(reader.pages):
+        documents.append(
+            Document(
+                page_content=(page.extract_text() or "").strip(),
+                metadata={
+                    "source": str(file_path),
+                    "page": page_index,
+                    "page_label": reader.page_labels[page_index],
+                    "total_pages": total_pages,
+                },
+            )
+        )
+
     return documents
