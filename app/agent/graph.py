@@ -11,12 +11,37 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Command
+from opentelemetry.trace import get_current_span
 
 from app.agent.approvals import approval_store
 from app.agent.prompts import SYSTEM_PROMPT
 from app.agent.state import AgentState
 from app.agent.tools import all_tools
 from app.config import settings
+from app.observability.attributes import (
+    INPUT_MIME_TYPE,
+    INPUT_VALUE,
+    JVS_APPROVAL_ID,
+    JVS_MODEL_PROVIDER,
+    JVS_TOOL_CALL_ID,
+    LLM_MODEL_NAME,
+    OUTPUT_MIME_TYPE,
+    OUTPUT_VALUE,
+    SPAN_KIND_CHAIN,
+    SPAN_KIND_GUARDRAIL,
+    SPAN_KIND_TOOL,
+    TOOL_NAME,
+    TOOL_PARAMETERS,
+    set_span_kind,
+)
+from app.observability.context import current_run_context
+from app.observability.prompt import prompt_metadata
+from app.observability.redaction import redact
+from app.observability.tracing import (
+    get_tracer,
+    langchain_parent_context,
+    record_span_error,
+)
 from app.rag.retriever import get_retriever_tool
 
 logger = logging.getLogger(__name__)
@@ -38,6 +63,9 @@ class DoubaoChatOpenAI(ChatOpenAI):
         reasoning_content = delta.get("reasoning_content")
         if generation_chunk and isinstance(reasoning_content, str):
             generation_chunk.message.additional_kwargs["reasoning_content"] = reasoning_content
+        usage = chunk.get("usage")
+        if generation_chunk and isinstance(usage, dict):
+            generation_chunk.message.additional_kwargs["usage"] = usage
         return generation_chunk
 
 
@@ -76,6 +104,57 @@ def reject_sensitive_tool_calls(state: AgentState) -> dict:
             for tool_call in last_message.tool_calls
         ]
     }
+
+
+def _start_tool_span(tool_call: dict[str, Any]):
+    tracer = get_tracer("jvs.tools")
+    span = tracer.start_span(
+        f"tool.{tool_call['name']}",
+        context=langchain_parent_context(),
+    )
+    set_span_kind(span, SPAN_KIND_TOOL)
+    span.set_attribute(TOOL_NAME, str(tool_call["name"]))
+    span.set_attribute(
+        TOOL_PARAMETERS,
+        str(redact(tool_call.get("args", {}))),
+    )
+    span.set_attribute(JVS_TOOL_CALL_ID, str(tool_call.get("id", "")))
+    return span
+
+
+def trace_sensitive_tool_call(request: Any, execute: Any) -> Any:
+    """为会被 interrupt 打断的敏感工具提供可结束的自定义 Span。"""
+    tool_call = request.tool_call
+    if tool_call.get("name") not in SENSITIVE_TOOLS:
+        return execute(request)
+    span = _start_tool_span(tool_call)
+    try:
+        return execute(request)
+    except BaseException as exc:
+        if exc.__class__.__name__ in {"GraphInterrupt", "GraphBubbleUp"}:
+            span.set_attribute("jvs.tool.interrupted", True)
+        else:
+            record_span_error(span, exc)
+        raise
+    finally:
+        span.end()
+
+
+async def trace_sensitive_tool_call_async(request: Any, execute: Any) -> Any:
+    tool_call = request.tool_call
+    if tool_call.get("name") not in SENSITIVE_TOOLS:
+        return await execute(request)
+    span = _start_tool_span(tool_call)
+    try:
+        return await execute(request)
+    except BaseException as exc:
+        if exc.__class__.__name__ in {"GraphInterrupt", "GraphBubbleUp"}:
+            span.set_attribute("jvs.tool.interrupted", True)
+        else:
+            record_span_error(span, exc)
+        raise
+    finally:
+        span.end()
 
 
 async def stream_llm_response(
@@ -142,13 +221,48 @@ def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYST
     tools = registered_tools + [get_retriever_tool()]
     llm = create_llm().bind_tools(tools)
 
-    tool_node = ToolNode(tools)
+    tool_node = ToolNode(
+        tools,
+        wrap_tool_call=trace_sensitive_tool_call,
+        awrap_tool_call=trace_sensitive_tool_call_async,
+    )
 
     async def agent_node(state: AgentState, config: RunnableConfig):
         """Agent 节点：调用 LLM 决定下一步动作。"""
         messages = [SystemMessage(content=system_prompt)] + state["messages"]
         logger.info("Agent 调用 LLM: messages=%d", len(messages))
-        response = await stream_llm_response(llm, messages, config)
+        tracer = get_tracer("jvs.agent")
+        with tracer.start_as_current_span(
+            "jvs.langgraph.agent",
+            context=langchain_parent_context(),
+        ) as span:
+            set_span_kind(span, SPAN_KIND_CHAIN)
+            span.set_attribute(LLM_MODEL_NAME, settings.doubao_model)
+            span.set_attribute(JVS_MODEL_PROVIDER, "doubao")
+            try:
+                span.set_attribute(
+                    INPUT_VALUE,
+                    str(redact([message.model_dump() for message in messages])),
+                )
+                span.set_attribute(INPUT_MIME_TYPE, "application/json")
+                prompt_id = (
+                    "system-device-agent"
+                    if system_prompt == SYSTEM_PROMPT
+                    else "scheduled-task-agent"
+                )
+                llm_config = {
+                    **config,
+                    "metadata": {
+                        **(config.get("metadata") or {}),
+                        **prompt_metadata(system_prompt, prompt_id),
+                    },
+                }
+                response = await stream_llm_response(llm, messages, llm_config)
+                span.set_attribute(OUTPUT_VALUE, str(redact(response.model_dump())))
+                span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
+            except Exception as exc:
+                record_span_error(span, exc)
+                raise
         tool_calls = getattr(response, "tool_calls", None) or []
         if tool_calls:
             names = [tc["name"] for tc in tool_calls]
@@ -227,11 +341,25 @@ def register_approval_interrupts(
         value = getattr(item, "value", None)
         if not isinstance(value, dict) or not value.get("action"):
             continue
-        record = approval_store.register(
-            thread_id=thread_id,
-            conversation_id=conversation_id,
-            value=value,
-        )
+        tracer = get_tracer("jvs.approval")
+        with tracer.start_as_current_span(
+            "jvs.approval.required",
+            context=langchain_parent_context(),
+        ) as span:
+            set_span_kind(span, SPAN_KIND_GUARDRAIL)
+            run_context = current_run_context()
+            span_context = get_current_span().get_span_context()
+            record = approval_store.register(
+                thread_id=thread_id,
+                conversation_id=conversation_id,
+                value=value,
+                run_id=run_context.run_id if run_context else "",
+                trace_id=format(span_context.trace_id, "032x") if span_context.is_valid else "",
+                root_span_id=format(span_context.span_id, "016x") if span_context.is_valid else "",
+            )
+            span.set_attribute(JVS_APPROVAL_ID, record.approval_id)
+            span.set_attribute("jvs.approval.status", "pending")
+            span.set_attribute("jvs.approval.risk_level", str(value.get("risk_level", "high")))
         events.append(
             {
                 "event": "approval_required",
@@ -243,6 +371,8 @@ def register_approval_interrupts(
                 "risk_level": value.get("risk_level", "high"),
                 "summary": value.get("summary", "敏感操作"),
                 "expires_at": record.expires_at.isoformat(),
+                "run_id": record.run_id,
+                "trace_id": record.trace_id,
             }
         )
     return events

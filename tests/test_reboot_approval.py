@@ -66,7 +66,10 @@ def parse_sse_events(text: str) -> list[tuple[str, dict]]:
         event = next((line[7:] for line in lines if line.startswith("event: ")), None)
         data = next((line[6:] for line in lines if line.startswith("data: ")), None)
         if event and data:
-            events.append((event, json.loads(data)))
+            payload = json.loads(data)
+            for key in ("run_id", "trace_id", "span_id", "tool_span_id", "duration_ms"):
+                payload.pop(key, None)
+            events.append((event, payload))
     return events
 
 

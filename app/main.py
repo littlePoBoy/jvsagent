@@ -11,6 +11,7 @@ from app.api.routes import router
 from app.api.scheduled_tasks import router as scheduled_tasks_router
 from app.config import settings
 from app.logging import setup_logging
+from app.observability.tracing import init_tracing, shutdown_tracing
 from app.scheduling.service import scheduled_task_scheduler
 
 setup_logging(settings.log_level)
@@ -19,11 +20,13 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    init_tracing()
     scheduled_task_scheduler.start()
     try:
         yield
     finally:
         scheduled_task_scheduler.shutdown()
+        shutdown_tracing(settings.trace_flush_timeout_seconds * 1000)
 
 
 app = FastAPI(
@@ -38,7 +41,8 @@ app.add_middleware(
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "traceparent", "X-Run-ID"],
+    expose_headers=["X-Run-ID", "X-Trace-ID"],
 )
 
 app.include_router(router, prefix="/api/v1")

@@ -20,6 +20,10 @@ dependencies = [
     "python-dotenv>=1.2.4,<2",
     "python-multipart>=0.0.32,<1",
     "apscheduler>=3.11.3,<4",
+    "arize-phoenix-otel==0.17.2",
+    "arize-phoenix-client==3.5.0",
+    "arize-phoenix-evals==3.9.2",
+    "openinference-instrumentation-langchain==0.1.79",
 ]
 
 [project.optional-dependencies]

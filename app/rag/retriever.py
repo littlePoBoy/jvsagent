@@ -10,6 +10,22 @@ from langchain_core.tools import tool
 from langchain_milvus import Milvus
 
 from app.config import settings
+from app.observability.attributes import (
+    EMBEDDING_MODEL_NAME_ATTR,
+    INPUT_MIME_TYPE,
+    INPUT_VALUE,
+    JVS_USAGE_AVAILABLE,
+    OUTPUT_VALUE,
+    SPAN_KIND_CHAIN,
+    SPAN_KIND_EMBEDDING,
+    SPAN_KIND_RETRIEVER,
+)
+from app.observability.redaction import redact
+from app.observability.tracing import (
+    get_tracer,
+    langchain_parent_context,
+    record_span_error,
+)
 from app.rag.loader import load_documents
 from app.rag.splitter import split_documents
 
@@ -106,30 +122,42 @@ class DoubaoEmbeddings(Embeddings):
         if total == 0:
             return []
 
-        workers = min(self._concurrency, total)
-        logger.info(
-            "开始 embedding: count=%d concurrency=%d url=%s",
-            total,
-            workers,
-            self._url,
-        )
-        vectors: list[list[float] | None] = [None] * total
-        done = 0
-        with httpx.Client(timeout=60) as client:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                futures = {
-                    pool.submit(self._embed_one, client, i + 1, text, total): i
-                    for i, text in enumerate(texts)
-                }
-                for future in as_completed(futures):
-                    index = futures[future]
-                    vectors[index] = future.result()
-                    done += 1
-                    if done == 1 or done == total or done % 50 == 0:
-                        logger.info("embedding 进度 %d/%d", done, total)
-
-        logger.info("embedding 完成: count=%d", total)
-        return [vector for vector in vectors if vector is not None]
+        tracer = get_tracer("jvs.embedding")
+        with tracer.start_as_current_span(
+            "jvs.embedding.batch",
+            context=langchain_parent_context(),
+        ) as span:
+            span.set_attribute("openinference.span.kind", SPAN_KIND_EMBEDDING)
+            span.set_attribute(EMBEDDING_MODEL_NAME_ATTR, self._model)
+            span.set_attribute("embedding.text_count", total)
+            span.set_attribute(JVS_USAGE_AVAILABLE, False)
+            workers = min(self._concurrency, total)
+            logger.info(
+                "开始 embedding: count=%d concurrency=%d url=%s",
+                total,
+                workers,
+                redact(self._url),
+            )
+            vectors: list[list[float] | None] = [None] * total
+            done = 0
+            try:
+                with httpx.Client(timeout=60) as client:
+                    with ThreadPoolExecutor(max_workers=workers) as pool:
+                        futures = {
+                            pool.submit(self._embed_one, client, i + 1, text, total): i
+                            for i, text in enumerate(texts)
+                        }
+                        for future in as_completed(futures):
+                            index = futures[future]
+                            vectors[index] = future.result()
+                            done += 1
+                            if done == 1 or done == total or done % 50 == 0:
+                                logger.info("embedding 进度 %d/%d", done, total)
+            except Exception as exc:
+                record_span_error(span, exc, error_code="EMBEDDING_FAILED")
+                raise
+            logger.info("embedding 完成: count=%d", total)
+            return [vector for vector in vectors if vector is not None]
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         logger.info("embed_documents: count=%d", len(texts))
@@ -188,29 +216,38 @@ def ingest_documents(source_dir: str = "knowledge") -> int:
     Returns:
         写入的文档块数量
     """
-    logger.info("开始导入知识库: source_dir=%s", source_dir)
-    docs = load_documents(source_dir)
-    if not docs:
-        logger.warning("未加载到文档: source_dir=%s", source_dir)
-        return 0
+    tracer = get_tracer("jvs.rag")
+    with tracer.start_as_current_span("jvs.rag.ingest") as span:
+        span.set_attribute("openinference.span.kind", SPAN_KIND_CHAIN)
+        span.set_attribute("jvs.rag.source_dir", source_dir)
+        logger.info("开始导入知识库: source_dir=%s", source_dir)
+        docs = load_documents(source_dir)
+        if not docs:
+            logger.warning("未加载到文档: source_dir=%s", source_dir)
+            return 0
 
-    chunks = split_documents(docs)
-    if not chunks:
-        logger.warning("分块结果为空: docs=%d", len(docs))
-        return 0
+        chunks = split_documents(docs)
+        if not chunks:
+            logger.warning("分块结果为空: docs=%d", len(docs))
+            return 0
 
-    logger.info("准备写入 Milvus: docs=%d chunks=%d", len(docs), len(chunks))
-    start = time.perf_counter()
-    store = get_vector_store()
-    ids = store.add_documents(chunks)
-    elapsed = time.perf_counter() - start
-    logger.info(
-        "写入 Milvus 完成: chunks=%d ids=%d elapsed=%.2fs",
-        len(chunks),
-        len(ids) if ids is not None else 0,
-        elapsed,
-    )
-    return len(chunks)
+        logger.info("准备写入 Milvus: docs=%d chunks=%d", len(docs), len(chunks))
+        start = time.perf_counter()
+        store = get_vector_store()
+        try:
+            ids = store.add_documents(chunks)
+        except Exception as exc:
+            record_span_error(span, exc, error_code="RAG_INGEST_FAILED")
+            raise
+        elapsed = time.perf_counter() - start
+        span.set_attribute("jvs.rag.chunk_count", len(chunks))
+        logger.info(
+            "写入 Milvus 完成: chunks=%d ids=%d elapsed=%.2fs",
+            len(chunks),
+            len(ids) if ids is not None else 0,
+            elapsed,
+        )
+        return len(chunks)
 
 
 def get_retriever_tool():
@@ -225,20 +262,35 @@ def get_retriever_tool():
         Args:
             query: 检索关键词或问题
         """
-        logger.info("检索知识库: query=%s", query[:80])
-        store = get_vector_store()
-        results = store.similarity_search(query, k=3)
-        if not results:
-            logger.info("检索无结果: query=%s", query[:80])
-            return "未找到相关文档"
+        tracer = get_tracer("jvs.rag")
+        with tracer.start_as_current_span(
+            "jvs.rag.search",
+            context=langchain_parent_context(),
+        ) as span:
+            span.set_attribute("openinference.span.kind", SPAN_KIND_RETRIEVER)
+            span.set_attribute(INPUT_VALUE, str(redact(query)))
+            span.set_attribute(INPUT_MIME_TYPE, "text/plain")
+            logger.info("检索知识库: query=%s", redact(query[:80]))
+            store = get_vector_store()
+            try:
+                results = store.similarity_search(query, k=3)
+            except Exception as exc:
+                record_span_error(span, exc, error_code="RAG_SEARCH_FAILED")
+                raise
+            span.set_attribute("retrieval.document_count", len(results))
+            if not results:
+                logger.info("检索无结果: query=%s", redact(query[:80]))
+                return "未找到相关文档"
 
-        logger.info("检索命中: count=%d", len(results))
-        lines = [f"找到 {len(results)} 条相关结果:\n"]
-        for i, doc in enumerate(results, 1):
-            source = doc.metadata.get("source", "未知来源")
-            lines.append(f"--- 结果 {i} (来源: {source}) ---")
-            lines.append(doc.page_content)
-            lines.append("")
-        return "\n".join(lines)
+            logger.info("检索命中: count=%d", len(results))
+            lines = [f"找到 {len(results)} 条相关结果:\n"]
+            for i, doc in enumerate(results, 1):
+                source = doc.metadata.get("source", "未知来源")
+                lines.append(f"--- 结果 {i} (来源: {source}) ---")
+                lines.append(doc.page_content)
+                lines.append("")
+            result = "\n".join(lines)
+            span.set_attribute(OUTPUT_VALUE, str(redact(result)))
+            return result
 
     return search_knowledge_base

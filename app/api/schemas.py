@@ -23,6 +23,8 @@ class ApprovalRequest(BaseModel):
     risk_level: str = "high"
     summary: str
     expires_at: str
+    run_id: str | None = None
+    trace_id: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -35,6 +37,9 @@ class ChatResponse(BaseModel):
         None,
         description="需要用户确认的敏感操作",
     )
+    run_id: str | None = Field(None, description="Agent 运行 ID")
+    trace_id: str | None = Field(None, description="OpenTelemetry Trace ID")
+    duration_ms: int | None = Field(None, description="Agent 运行耗时")
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -79,6 +84,11 @@ class ChatStreamEvent(BaseModel):
     reply: str | None = None
     tool_calls: list[str] | None = None
     error: str | None = None
+    run_id: str | None = None
+    trace_id: str | None = None
+    span_id: str | None = None
+    tool_span_id: str | None = None
+    duration_ms: int | None = None
 
 
 class KnowledgeUploadResponse(BaseModel):

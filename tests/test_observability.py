@@ -1,0 +1,142 @@
+"""Agent 可观测性基础模块测试。"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from app.observability.attributes import JVS_RUN_ID, JVS_TRIGGER, OPENINFERENCE_SPAN_KIND
+from app.observability.config import ObservabilityConfig
+from app.observability.context import RunContext, bind_run_context, current_run_context
+from app.observability.prompt import prompt_metadata
+from app.observability.redaction import redact
+from app.observability.tracing import configure_tracing_for_tests, get_tracer, record_span_error
+from app.observability.usage import TokenUsage, estimated_cost, extract_token_usage
+
+
+def test_redact_removes_secrets_tokens_and_signed_query_values():
+    value = {
+        "api_key": "secret-value",
+        "Authorization": "Bearer access-token",
+        "message": "联系 13812345678",
+        "play_url": "https://video.example.com/play?token=signed-value&channel=1",
+        "nested": [{"password": "hidden", "device_sn": "camera-001"}],
+    }
+
+    result = redact(value)
+
+    assert result["api_key"] == "[REDACTED]"
+    assert result["Authorization"] == "[REDACTED]"
+    assert "13812345678" not in result["message"]
+    assert "signed-value" not in result["play_url"]
+    assert result["play_url"].startswith("[URL:video.example.com:")
+    assert result["nested"][0]["password"] == "[REDACTED]"
+    assert result["nested"][0]["device_sn"] == "camera-001"
+
+
+def test_extract_token_usage_and_estimated_cost():
+    chunk = SimpleNamespace(
+        usage_metadata={"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}
+    )
+
+    usage = extract_token_usage([chunk])
+
+    assert usage == TokenUsage(prompt=100, completion=20, total=120, available=True)
+    assert estimated_cost(usage, input_per_million=1.0, output_per_million=2.0) == 0.00014
+
+
+def test_extract_token_usage_prefers_nonzero_doubao_payload():
+    chunk = SimpleNamespace(
+        usage_metadata={"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+        additional_kwargs={
+            "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
+        },
+    )
+
+    assert extract_token_usage([chunk]) == TokenUsage(
+        prompt=10,
+        completion=2,
+        total=12,
+        available=True,
+    )
+
+
+def test_run_context_is_available_and_resets():
+    assert current_run_context() is None
+
+
+def test_prompt_metadata_hash_is_stable():
+    first = prompt_metadata("系统提示词", "system-device-agent")
+    second = prompt_metadata("系统提示词", "system-device-agent")
+
+    assert first == second
+    assert len(first["prompt_hash"]) == 64
+
+
+def test_observability_config_appends_otlp_trace_path():
+    config = ObservabilityConfig.from_settings(
+        SimpleNamespace(
+            phoenix_enabled=True,
+            phoenix_collector_endpoint="http://phoenix:6006/",
+            phoenix_project_name="jvs-agent",
+            phoenix_api_key="",
+            otel_service_name="jvs-agent",
+            otel_service_version="0.1.0",
+            trace_sample_rate=1.0,
+            trace_flush_timeout_seconds=5,
+            trace_capture_inputs=True,
+            trace_capture_outputs=True,
+            trace_capture_prompts=True,
+            trace_capture_tool_definitions=False,
+            trace_capture_images=False,
+            doubao_input_cost_per_million=0.0,
+            doubao_output_cost_per_million=0.0,
+            embedding_input_cost_per_million=0.0,
+            cost_currency="CNY",
+            cost_price_version="default",
+        )
+    )
+
+    assert config.trace_endpoint == "http://phoenix:6006/v1/traces"
+    context = RunContext(run_id="run-1", conversation_id="conversation-1", thread_id="thread-1")
+
+    with bind_run_context(context):
+        assert current_run_context() == context
+
+    assert current_run_context() is None
+
+
+def test_tracing_writes_agent_attributes_and_child_parent_relationship():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    tracer = get_tracer("tests")
+
+    with tracer.start_as_current_span("jvs.chat") as root:
+        root.set_attribute(OPENINFERENCE_SPAN_KIND, "AGENT")
+        root.set_attribute(JVS_RUN_ID, "run-1")
+        root.set_attribute(JVS_TRIGGER, "interactive")
+        with tracer.start_as_current_span("jvs.llm"):
+            pass
+
+    spans = exporter.get_finished_spans()
+    assert [span.name for span in spans] == ["jvs.llm", "jvs.chat"]
+    assert spans[1].attributes[JVS_RUN_ID] == "run-1"
+    assert spans[0].parent.span_id == spans[1].context.span_id
+
+
+def test_record_span_error_redacts_exception_message():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+
+    with get_tracer("tests").start_as_current_span("jvs.error") as span:
+        record_span_error(span, RuntimeError("token=secret-value"))
+
+    event = exporter.get_finished_spans()[0].events[0]
+    assert event.attributes["exception.message"] == "token=[REDACTED]"

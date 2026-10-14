@@ -104,6 +104,12 @@ export interface StreamEvent {
   data: Record<string, unknown>
 }
 
+export interface TraceContext {
+  runId: string
+  traceId: string
+  durationMs?: number
+}
+
 export interface ScheduleDraft {
   title: string
   instructions: string

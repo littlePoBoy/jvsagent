@@ -26,6 +26,9 @@ class ApprovalRecord:
     decision: str | None
     created_at: datetime
     expires_at: datetime
+    run_id: str = ""
+    trace_id: str = ""
+    root_span_id: str = ""
 
 
 class ApprovalStore:
@@ -45,6 +48,9 @@ class ApprovalStore:
         thread_id: str,
         conversation_id: str,
         value: dict[str, Any],
+        run_id: str = "",
+        trace_id: str = "",
+        root_span_id: str = "",
     ) -> ApprovalRecord:
         """记录 interrupt 产生的待审批请求。"""
         now = datetime.now(timezone.utc)
@@ -60,6 +66,9 @@ class ApprovalStore:
             decision=None,
             created_at=now,
             expires_at=now + timedelta(seconds=self._ttl_seconds),
+            run_id=run_id,
+            trace_id=trace_id,
+            root_span_id=root_span_id,
         )
         with self._lock:
             self._records[record.approval_id] = record

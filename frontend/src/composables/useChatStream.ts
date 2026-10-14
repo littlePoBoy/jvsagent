@@ -1,4 +1,4 @@
-import type { StreamEvent } from '../types'
+import type { StreamEvent, TraceContext } from '../types'
 
 interface ParsedFrames {
   events: StreamEvent[]
@@ -10,6 +10,7 @@ interface StreamChatOptions {
   message: string
   conversationId: string | null
   onEvent: (event: StreamEvent) => void
+  onTraceContext?: (context: TraceContext) => void
   signal?: AbortSignal
 }
 
@@ -24,6 +25,20 @@ interface ApprovalDecisionOptions {
 
 export function readConversationId(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+export function readTraceContext(event: StreamEvent): TraceContext | null {
+  if (event.event !== 'done') {
+    return null
+  }
+  const runId = readConversationId(event.data.run_id)
+  const traceId = readConversationId(event.data.trace_id)
+  if (!runId || !traceId) {
+    return null
+  }
+  const durationMs =
+    typeof event.data.duration_ms === 'number' ? event.data.duration_ms : undefined
+  return { runId, traceId, ...(durationMs === undefined ? {} : { durationMs }) }
 }
 
 export function parseSseFrames(buffer: string): ParsedFrames {
@@ -67,6 +82,7 @@ export function parseSseFrames(buffer: string): ParsedFrames {
 async function consumeSseResponse(
   response: Response,
   onEvent: (event: StreamEvent) => void,
+  onTraceContext?: (context: TraceContext) => void,
 ): Promise<void> {
   if (!response.body) {
     throw new Error('浏览器不支持流式响应')
@@ -86,11 +102,23 @@ async function consumeSseResponse(
       buffer += decoder.decode(value, { stream: true })
       const parsed = parseSseFrames(buffer)
       buffer = parsed.remainder
-      parsed.events.forEach(onEvent)
+      parsed.events.forEach((event) => {
+        onEvent(event)
+        const traceContext = readTraceContext(event)
+        if (traceContext) {
+          onTraceContext?.(traceContext)
+        }
+      })
     }
 
     const trailing = parseSseFrames(`${buffer}${decoder.decode()}\n\n`)
-    trailing.events.forEach(onEvent)
+    trailing.events.forEach((event) => {
+      onEvent(event)
+      const traceContext = readTraceContext(event)
+      if (traceContext) {
+        onTraceContext?.(traceContext)
+      }
+    })
   } finally {
     reader.releaseLock()
   }
@@ -120,7 +148,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
     throw await responseError(response)
   }
 
-  await consumeSseResponse(response, options.onEvent)
+  await consumeSseResponse(response, options.onEvent, options.onTraceContext)
 }
 
 export async function submitApprovalDecision(

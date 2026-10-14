@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json as json_lib
 import logging
 import time
 from threading import Lock
@@ -7,6 +8,22 @@ from threading import Lock
 import httpx
 
 from app.config import settings
+from app.observability.attributes import (
+    HTTP_METHOD,
+    HTTP_STATUS_CODE,
+    OUTPUT_MIME_TYPE,
+    OUTPUT_VALUE,
+    SPAN_KIND_TOOL,
+    TOOL_NAME,
+    TOOL_PARAMETERS,
+    set_span_kind,
+)
+from app.observability.redaction import redact
+from app.observability.tracing import (
+    get_tracer,
+    langchain_parent_context,
+    record_span_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +61,9 @@ class CloudSeeTokenManager:
                 data = resp.json()
 
             if data.get("code") != 1000:
-                raise RuntimeError(f"获取 token 失败: code={data.get('code')}, msg={data.get('msg')}")
+                raise RuntimeError(
+                    f"获取 token 失败: code={data.get('code')}, msg={data.get('msg')}"
+                )
 
             token_data = data["data"]
             self._token = token_data["accessToken"]
@@ -78,27 +97,49 @@ def cloudsee_api_request(path: str, json: dict | None = None) -> dict:
         "X-Token": token,
     }
 
-    logger.info("慧视云 API 请求: POST %s parameters=%s", url,json)
+    tracer = get_tracer("jvs.cloudsee")
+    span = tracer.start_span(
+        f"cloudsee.{path.rsplit('/', 1)[-1]}",
+        context=langchain_parent_context(),
+    )
+    set_span_kind(span, SPAN_KIND_TOOL)
+    span.set_attribute(TOOL_NAME, "cloudsee_api_request")
+    span.set_attribute(
+        TOOL_PARAMETERS,
+        json_lib.dumps(redact({"path": path, "json": json}), ensure_ascii=False),
+    )
+    span.set_attribute(HTTP_METHOD, "POST")
+    span.set_attribute("url.full", redact(url))
+    logger.info("慧视云 API 请求: POST %s", redact(url))
     try:
         with httpx.Client(timeout=15.0, verify=False) as client:
             resp = client.post(url, json=json or {}, headers=headers)
-            logger.info("慧视云 API 响应: POST %s status=%s respBody=%s", url, resp.status_code,resp.content)
+            span.set_attribute(HTTP_STATUS_CODE, resp.status_code)
+            logger.info("慧视云 API 响应: POST %s status=%s", redact(url), resp.status_code)
             resp.raise_for_status()
-            return resp.json()
-    except httpx.ConnectError:
-        logger.error("慧视云 API 无法连接: %s", url)
-        return {"error": f"无法连接慧视云平台 ({url})，请检查网络"}
+            result = resp.json()
+            span.set_attribute(OUTPUT_VALUE, str(redact(result)))
+            span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
+            return result
+    except httpx.ConnectError as e:
+        span.set_attribute("jvs.error.code", "DEVICE_API_UNAVAILABLE")
+        record_span_error(span, e, error_code="DEVICE_API_UNAVAILABLE")
+        logger.error("慧视云 API 无法连接: %s", redact(url))
+        return {"error": f"无法连接慧视云平台 ({redact(url)})，请检查网络"}
     except httpx.HTTPStatusError as e:
+        record_span_error(span, e, error_code="DEVICE_API_HTTP_ERROR")
         logger.error(
-            "慧视云 API HTTP 错误: POST %s status=%s body=%s",
-            url,
+            "慧视云 API HTTP 错误: POST %s status=%s",
+            redact(url),
             e.response.status_code,
-            e.response.text[:500],
         )
-        return {"error": f"HTTP {e.response.status_code}: {e.response.text}"}
+        return {"error": f"HTTP {e.response.status_code}: {redact(e.response.text)}"}
     except Exception as e:
-        logger.exception("慧视云 API 请求异常: POST %s", url)
-        return {"error": f"请求异常: {str(e)}"}
+        record_span_error(span, e, error_code="DEVICE_API_REQUEST_FAILED")
+        logger.exception("慧视云 API 请求异常: POST %s", redact(url))
+        return {"error": f"请求异常: {redact(str(e))}"}
+    finally:
+        span.end()
 
 
 def device_api_request(
@@ -123,25 +164,47 @@ def device_api_request(
     if settings.device_api_key:
         headers["Authorization"] = f"Bearer {settings.device_api_key}"
 
-    logger.info("设备 API 请求: %s %s", method, url)
+    tracer = get_tracer("jvs.device-api")
+    span = tracer.start_span(
+        f"device_api.{method.lower()}",
+        context=langchain_parent_context(),
+    )
+    set_span_kind(span, SPAN_KIND_TOOL)
+    span.set_attribute(TOOL_NAME, "device_api_request")
+    span.set_attribute(
+        TOOL_PARAMETERS,
+        json_lib.dumps(redact({"path": path, "params": params, "json": json}), ensure_ascii=False),
+    )
+    span.set_attribute(HTTP_METHOD, method)
+    span.set_attribute("url.full", redact(url))
+    logger.info("设备 API 请求: %s %s", method, redact(url))
     try:
         with httpx.Client(timeout=10.0) as client:
             resp = client.request(method, url, params=params, json=json, headers=headers)
-            logger.info("设备 API 响应: %s %s status=%s", method, url, resp.status_code)
+            span.set_attribute(HTTP_STATUS_CODE, resp.status_code)
+            logger.info("设备 API 响应: %s %s status=%s", method, redact(url), resp.status_code)
             resp.raise_for_status()
-            return resp.json()
-    except httpx.ConnectError:
-        logger.error("设备 API 无法连接: %s", url)
-        return {"error": f"无法连接设备平台 ({url})，请检查服务是否启动"}
+            result = resp.json()
+            span.set_attribute(OUTPUT_VALUE, str(redact(result)))
+            span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
+            return result
+    except httpx.ConnectError as e:
+        span.set_attribute("jvs.error.code", "DEVICE_API_UNAVAILABLE")
+        record_span_error(span, e, error_code="DEVICE_API_UNAVAILABLE")
+        logger.error("设备 API 无法连接: %s", redact(url))
+        return {"error": f"无法连接设备平台 ({redact(url)})，请检查服务是否启动"}
     except httpx.HTTPStatusError as e:
+        record_span_error(span, e, error_code="DEVICE_API_HTTP_ERROR")
         logger.error(
-            "设备 API HTTP 错误: %s %s status=%s body=%s",
+            "设备 API HTTP 错误: %s %s status=%s",
             method,
-            url,
+            redact(url),
             e.response.status_code,
-            e.response.text[:500],
         )
-        return {"error": f"HTTP {e.response.status_code}: {e.response.text}"}
+        return {"error": f"HTTP {e.response.status_code}: {redact(e.response.text)}"}
     except Exception as e:
-        logger.exception("设备 API 请求异常: %s %s", method, url)
-        return {"error": f"请求异常: {str(e)}"}
+        record_span_error(span, e, error_code="DEVICE_API_REQUEST_FAILED")
+        logger.exception("设备 API 请求异常: %s %s", method, redact(url))
+        return {"error": f"请求异常: {redact(str(e))}"}
+    finally:
+        span.end()

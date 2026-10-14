@@ -8,6 +8,8 @@ from langchain_openai import ChatOpenAI
 
 from app.agent.tools._http import cloudsee_api_request, device_api_request
 from app.config import settings
+from app.observability.callbacks import ObservabilityCallbackHandler
+from app.observability.prompt import prompt_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +81,13 @@ def describe_snapshot(image_url: str) -> str:
                     },
                 ]
             )
-        ]
+        ],
+        config={
+            "callbacks": [ObservabilityCallbackHandler()],
+            "metadata": {
+                **prompt_metadata(SNAPSHOT_DESCRIPTION_PROMPT, "snapshot-description"),
+            },
+        },
     )
 
     content = response.content

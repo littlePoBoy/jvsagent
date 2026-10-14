@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseSseFrames, readConversationId } from './useChatStream'
+import { parseSseFrames, readConversationId, readTraceContext } from './useChatStream'
 
 describe('parseSseFrames', () => {
   it('保留不完整帧，并解析已完成的事件', () => {
@@ -26,5 +26,22 @@ describe('parseSseFrames', () => {
     expect(readConversationId('conversation-1')).toBe('conversation-1')
     expect(readConversationId(undefined)).toBeNull()
     expect(readConversationId('')).toBeNull()
+  })
+
+  it('从 done 事件读取运行与 Trace 关联信息', () => {
+    expect(
+      readTraceContext({
+        event: 'done',
+        data: {
+          run_id: 'run-1',
+          trace_id: 'trace-1',
+          duration_ms: 120,
+        },
+      }),
+    ).toEqual({
+      runId: 'run-1',
+      traceId: 'trace-1',
+      durationMs: 120,
+    })
   })
 })

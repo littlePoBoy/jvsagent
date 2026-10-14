@@ -58,7 +58,7 @@ class FakeStructuredLLM:
         self.result = result
         self.prompt = ""
 
-    async def ainvoke(self, prompt: str) -> ScheduleDraft:
+    async def ainvoke(self, prompt: str, config: dict | None = None) -> ScheduleDraft:
         self.prompt = prompt
         return self.result
 

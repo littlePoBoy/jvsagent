@@ -7,6 +7,8 @@ from apscheduler.triggers.cron import CronTrigger
 from pydantic import ValidationError
 
 from app.agent.graph import create_llm
+from app.observability.callbacks import ObservabilityCallbackHandler
+from app.observability.prompt import prompt_metadata
 from app.scheduling.models import ScheduleDraft
 
 SCHEDULE_PARSER_PROMPT = """将用户的定时任务描述解析为结构化调度草稿。
@@ -52,7 +54,13 @@ async def parse_schedule_prompt(prompt: str) -> ScheduleDraft:
 
     try:
         result = await create_schedule_parser_llm().ainvoke(
-            f"{SCHEDULE_PARSER_PROMPT}\n\n用户描述：{normalized}"
+            f"{SCHEDULE_PARSER_PROMPT}\n\n用户描述：{normalized}",
+            config={
+                "callbacks": [ObservabilityCallbackHandler()],
+                "metadata": {
+                    **prompt_metadata(SCHEDULE_PARSER_PROMPT, "schedule-parser"),
+                },
+            },
         )
         draft = (
             result if isinstance(result, ScheduleDraft) else ScheduleDraft.model_validate(result)

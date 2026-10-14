@@ -113,13 +113,25 @@ class DisconnectableStreamingAgent:
             self.closed = True
 
 
-def parse_sse_events(body: str) -> list[tuple[str, dict]]:
+TRACE_FIELDS = ("run_id", "trace_id", "span_id", "tool_span_id", "duration_ms")
+
+
+def parse_raw_sse_events(body: str) -> list[tuple[str, dict]]:
     """将 SSE 响应体解析为事件与 JSON 数据。"""
     events = []
     for frame in body.strip().split("\n\n"):
         event_line, data_line = frame.split("\n")
         event_name = event_line.removeprefix("event: ")
         data = json.loads(data_line.removeprefix("data: "))
+        events.append((event_name, data))
+    return events
+
+
+def parse_sse_events(body: str) -> list[tuple[str, dict]]:
+    events = []
+    for event_name, data in parse_raw_sse_events(body):
+        for key in TRACE_FIELDS:
+            data.pop(key, None)
         events.append((event_name, data))
     return events
 
@@ -139,6 +151,11 @@ class TestChatStream:
 
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("text/event-stream")
+            assert response.headers["x-run-id"]
+            raw_events = parse_raw_sse_events(response.text)
+            done_data = raw_events[-1][1]
+            assert done_data["run_id"] == response.headers["x-run-id"]
+            assert done_data["duration_ms"] >= 0
             assert parse_sse_events(response.text) == [
                 ("text", {"conversation_id": "test", "content": "正在"}),
                 (

@@ -1,6 +1,6 @@
 # JVS Agent 专项可观测性技术设计（Phoenix 方案）
 
-> 状态：实现依据 / 待开发
+> 状态：Phase 1（Trace、Token/Cost、耗时）及 Prompt 版本追溯已实现；Dataset / Evaluation / Score 待后续阶段
 >
 > 范围：Agent Trace、Prompt、Dataset、Evaluation、Score、Token/Cost
 >
@@ -149,21 +149,29 @@ OTLP HTTP:  http://localhost:6006
 
 ### 4.3 Python 版本兼容性
 
-当前项目 Dockerfile 使用 Python `3.10.15`，而新版 `arize-phoenix-otel` 客户端要求 Python `>=3.11`。因此实现时优先采用兼容策略：
+当前项目已经升级到 Python `3.14.7`，`pyproject.toml` 中的最低版本要求为 `>=3.14`，Docker 运行时也固定为 Python `3.14.7`。
 
-1. 应用运行时保持 Python 3.10；
-2. 使用标准 `opentelemetry-*` 和 `openinference-*` 依赖生成 Span；
-3. 通过 OTLP/HTTP 将数据发送到 Phoenix；
-4. Phoenix Server 独立容器运行，不受应用 Python 版本限制；
-5. 如果后续升级应用到 Python 3.11+，再统一替换为 `phoenix.otel.register()` 和 Phoenix Client。
+截至 2026-10-14，Phoenix 相关 Python 包的版本要求如下：
 
-如果团队接受升级 Python，可采用更快的集成方式：
+| 包 | 最新稳定版 | Python 要求 |
+|---|---:|---|
+| `arize-phoenix-otel` | `0.17.2` | `>=3.11,<3.15` |
+| `arize-phoenix-client` | `3.5.0` | `>=3.10,<3.15` |
+| `arize-phoenix-evals` | `3.9.2` | `>=3.11,<3.15` |
+| `openinference-instrumentation-langchain` | `0.1.79` | Python 3.9+ |
+
+Python 3.14.7 位于上述版本约束范围内，因此当前项目不再存在 Python 版本不兼容问题，可以采用 Phoenix 推荐的直接集成方式：
 
 ```bash
-uv add arize-phoenix-otel arize-phoenix-client arize-phoenix-evals
+uv add arize-phoenix-otel arize-phoenix-client arize-phoenix-evals openinference-instrumentation-langchain==0.1.79
 ```
 
-升级前必须单独验证现有 LangChain、LangGraph、Milvus 和 APScheduler 依赖。
+实现时仍需注意：
+
+1. Phoenix Client 只负责应用侧 Trace、Prompt 和 Evaluation 数据交互，Phoenix Server 继续独立容器运行；
+2. 添加依赖后必须在 Python 3.14.7 环境中验证安装、`phoenix.otel.register()` 初始化以及现有 LangChain、LangGraph、Milvus 和 APScheduler 测试；
+3. Phoenix 包当前排除 Python 3.15，因此项目升级到 Python 3.15 前必须先确认 Phoenix 已发布兼容版本；
+4. 生产环境固定 Phoenix 包版本，并随 `uv.lock` 一起升级。
 
 ## 5. 统一 Trace Context
 
@@ -735,6 +743,7 @@ DOUBAO_INPUT_COST_PER_MILLION=0
 DOUBAO_OUTPUT_COST_PER_MILLION=0
 EMBEDDING_INPUT_COST_PER_MILLION=0
 COST_CURRENCY=CNY
+COST_PRICE_VERSION=default
 ```
 
 真实模型价格应由部署环境配置，并在成本记录中保存价格版本。
@@ -762,7 +771,7 @@ COST_CURRENCY=CNY
 
 | 风险 | 影响 | 应对 |
 |---|---|---|
-| Python 3.10 与 Phoenix SDK 不兼容 | 无法使用 `phoenix.otel` | 使用标准 OTel/OpenInference，或升级到 Python 3.11+ |
+| Phoenix SDK 当前排除 Python 3.15 | 项目后续升级 Python 3.15 时可能无法安装 Phoenix Client | 在 Python 3.14.x 上运行；升级 Python 前确认 Phoenix 已发布兼容版本 |
 | 自定义 Doubao Streaming 丢失 Usage | Token/Cost 不完整 | 自定义 Callback/Chunk Usage 提取 |
 | 自动插桩无法识别 LangGraph 层级 | Trace 结构不清晰 | AGENT/Tool/RAG 使用自定义 Span |
 | Trace 泄露敏感信息 | 安全和合规风险 | 默认脱敏、字段白名单、Dataset 二次脱敏 |
