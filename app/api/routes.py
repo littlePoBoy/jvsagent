@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import tempfile
-import time
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from uuid import uuid4
@@ -12,8 +11,6 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFi
 from fastapi import Path as PathParam
 from fastapi.responses import StreamingResponse
 from langgraph.types import Command
-from opentelemetry import propagate, trace
-from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
 
 from app.agent.approvals import ApprovalStateError, approval_store
 from app.agent.graph import (
@@ -34,22 +31,15 @@ from app.api.schemas import (
     DeviceListResponse,
     KnowledgeUploadResponse,
 )
-from app.config import settings
 from app.memory.conversation import conversation_store
 from app.observability.attributes import (
-    INPUT_MIME_TYPE,
-    INPUT_VALUE,
     JVS_APPROVAL_ID,
-    OUTPUT_MIME_TYPE,
-    OUTPUT_VALUE,
-    SPAN_KIND_AGENT,
     SPAN_KIND_GUARDRAIL,
-    set_run_attributes,
     set_span_kind,
 )
 from app.observability.callbacks import ObservabilityCallbackHandler
-from app.observability.context import RunContext, bind_run_context
-from app.observability.redaction import redact
+from app.observability.context import RunContext, restore_trace_context
+from app.observability.run import agent_trace, start_agent_trace
 from app.observability.tracing import get_tracer, record_span_error
 from app.rag.retriever import ingest_documents
 
@@ -63,27 +53,6 @@ def new_run_config() -> dict:
     return {
         "configurable": {"thread_id": str(uuid4())},
         "callbacks": [ObservabilityCallbackHandler()],
-    }
-
-
-def _trace_id(span: trace.Span) -> str:
-    context = span.get_span_context()
-    return format(context.trace_id, "032x") if context.is_valid else ""
-
-
-def _span_id(span: trace.Span) -> str:
-    context = span.get_span_context()
-    return format(context.span_id, "016x") if context.is_valid else ""
-
-
-def _event_context(
-    run_context: RunContext,
-    span: trace.Span,
-) -> dict[str, str | None]:
-    return {
-        "run_id": run_context.run_id,
-        "trace_id": _trace_id(span) or None,
-        "span_id": _span_id(span) or None,
     }
 
 
@@ -173,38 +142,30 @@ async def chat(request: Request, response: Response, body: ChatRequest):
         thread_id=thread_id,
         trigger="interactive",
     )
-    parent_context = propagate.extract(carrier=dict(request.headers))
-    root_span = get_tracer("jvs.api").start_span("jvs.chat", context=parent_context)
-    set_span_kind(root_span, SPAN_KIND_AGENT)
-    set_run_attributes(root_span, run_context)
-    if request.headers.get("x-run-id"):
-        root_span.set_attribute("jvs.agent.client_run_id", request.headers["x-run-id"])
-    started_at = time.perf_counter()
-    response.headers["X-Run-ID"] = run_id
-    response.headers["X-Trace-ID"] = _trace_id(root_span)
+    client_run_id = request.headers.get("x-run-id")
     logger.info("收到聊天请求 conversation_id=%s chars=%d", conv.id, len(body.message))
 
-    with trace.use_span(root_span, end_on_exit=True), bind_run_context(run_context):
-        try:
-            conversation_store.add_message(conv.id, "user", body.message)
-            if settings.trace_capture_inputs:
-                root_span.set_attribute(INPUT_VALUE, str(redact(body.message)))
-                root_span.set_attribute(INPUT_MIME_TYPE, "text/plain")
+    with agent_trace(
+        "jvs.chat",
+        run_context,
+        tracer_name="jvs.api",
+        parent_context=getattr(request.state, "trace_context", None),
+        input_value=body.message,
+        attributes={"jvs.agent.client_run_id": client_run_id},
+    ) as run:
+        response.headers.update(run.response_headers())
+        conversation_store.add_message(conv.id, "user", body.message)
+        history = conversation_store.get_langchain_messages(conv.id)
 
-            history = conversation_store.get_langchain_messages(conv.id)
-
-            agent = get_agent()
-            result = await agent.ainvoke(
-                {
-                    "messages": history,
-                    "conversation_id": conv.id,
-                    "device_context": conv.device_context,
-                },
-                config=run_config,
-            )
-        except Exception as exc:
-            record_span_error(root_span, exc, error_code="AGENT_EXECUTION_FAILED")
-            raise
+        agent = get_agent()
+        result = await agent.ainvoke(
+            {
+                "messages": history,
+                "conversation_id": conv.id,
+                "device_context": conv.device_context,
+            },
+            config=run_config,
+        )
 
         approval_events = register_approval_interrupts(
             result.get("__interrupt__", []),
@@ -219,9 +180,9 @@ async def chat(request: Request, response: Response, body: ChatRequest):
                 conversation_id=conv.id,
                 tool_calls=[approval.tool_name],
                 approval_required=approval,
-                run_id=run_id,
-                trace_id=_trace_id(root_span),
-                duration_ms=round((time.perf_counter() - started_at) * 1000),
+                run_id=run.run_context.run_id,
+                trace_id=run.trace_id,
+                duration_ms=run.duration_ms,
             )
 
         last_msg = result["messages"][-1]
@@ -233,9 +194,7 @@ async def chat(request: Request, response: Response, body: ChatRequest):
                 tool_names.extend(tc["name"] for tc in msg.tool_calls)
 
         conversation_store.add_message(conv.id, "assistant", reply)
-        if settings.trace_capture_outputs:
-            root_span.set_attribute(OUTPUT_VALUE, str(redact(reply)))
-            root_span.set_attribute(OUTPUT_MIME_TYPE, "text/plain")
+        run.set_output(reply)
         logger.info(
             "聊天完成 conversation_id=%s tools=%s reply_chars=%d",
             conv.id,
@@ -243,14 +202,13 @@ async def chat(request: Request, response: Response, body: ChatRequest):
             len(reply) if isinstance(reply, str) else 0,
         )
 
-        duration_ms = round((time.perf_counter() - started_at) * 1000)
         return ChatResponse(
             reply=reply,
             conversation_id=conv.id,
             tool_calls=tool_names,
-            run_id=run_id,
-            trace_id=_trace_id(root_span),
-            duration_ms=duration_ms,
+            run_id=run.run_context.run_id,
+            trace_id=run.trace_id,
+            duration_ms=run.duration_ms,
         )
 
 
@@ -278,37 +236,37 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
         thread_id=thread_id,
         trigger="interactive",
     )
-    parent_context = propagate.extract(carrier=dict(request.headers))
-    root_span = get_tracer("jvs.api").start_span("jvs.chat.stream", context=parent_context)
-    set_span_kind(root_span, SPAN_KIND_AGENT)
-    set_run_attributes(root_span, run_context)
-    if settings.trace_capture_inputs:
-        root_span.set_attribute(INPUT_VALUE, str(redact(body.message)))
-        root_span.set_attribute(INPUT_MIME_TYPE, "text/plain")
-    event_context = _event_context(run_context, root_span)
-    started_at = time.perf_counter()
+    run = start_agent_trace(
+        "jvs.chat.stream",
+        run_context,
+        tracer_name="jvs.api",
+        parent_context=getattr(request.state, "trace_context", None),
+        input_value=body.message,
+    )
+    event_context = run.event_context
 
     async def generate() -> AsyncGenerator[str, None]:
         reply_parts: list[str] = []
         tool_names: list[str] = []
         pending_tools: dict[str, str] = {}
         approval_seen = False
-        stream = stream_agent_events(
-            agent,
-            {
-                "messages": history,
-                "conversation_id": conv.id,
-                "device_context": conv.device_context,
-            },
-            conversation_id=conv.id,
-            config={**run_config, "metadata": {"run_id": run_context.run_id}},
-        )
-        with trace.use_span(root_span, end_on_exit=True), bind_run_context(run_context):
+        stream = None
+        with run:
             try:
+                stream = stream_agent_events(
+                    agent,
+                    {
+                        "messages": history,
+                        "conversation_id": conv.id,
+                        "device_context": conv.device_context,
+                    },
+                    conversation_id=conv.id,
+                    config={**run_config, "metadata": {"run_id": run_context.run_id}},
+                )
                 async for raw_event in stream:
                     if await request.is_disconnected():
                         logger.info("流式聊天客户端已断开 conversation_id=%s", conv.id)
-                        root_span.set_attribute("jvs.agent.cancelled", True)
+                        run.set_attribute("jvs.agent.cancelled", True)
                         conversation_store.add_message(
                             conv.id, "assistant", "".join(reply_parts) or "请求已取消"
                         )
@@ -338,21 +296,19 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
 
                 reply = "".join(reply_parts)
                 conversation_store.add_message(conv.id, "assistant", reply)
-                if settings.trace_capture_outputs:
-                    root_span.set_attribute(OUTPUT_VALUE, str(redact(reply)))
-                    root_span.set_attribute(OUTPUT_MIME_TYPE, "text/plain")
+                run.set_output(reply)
                 yield format_sse_event(
                     ChatStreamEvent(
                         event="done",
                         conversation_id=conv.id,
                         reply=reply,
                         tool_calls=tool_names,
-                        duration_ms=round((time.perf_counter() - started_at) * 1000),
+                        duration_ms=run.duration_ms,
                         **event_context,
                     )
                 )
             except Exception as exc:
-                record_span_error(root_span, exc, error_code="AGENT_EXECUTION_FAILED")
+                run.record_error(exc)
                 logger.exception("流式聊天失败 conversation_id=%s", conv.id)
                 for tool_call_id, tool_name in pending_tools.items():
                     yield format_sse_event(
@@ -374,7 +330,8 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                     )
                 )
             finally:
-                await stream.aclose()
+                if stream is not None:
+                    await stream.aclose()
 
     return StreamingResponse(
         generate(),
@@ -383,8 +340,7 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
-            "X-Run-ID": run_context.run_id,
-            "X-Trace-ID": _trace_id(root_span),
+            **run.response_headers(),
         },
     )
 
@@ -420,21 +376,7 @@ async def decide_approval(
     resume = Command(
         resume={"approved": body.decision == "approve"}
     )
-    parent_context = None
-    if record.trace_id and record.root_span_id:
-        try:
-            parent_context = trace.set_span_in_context(
-                NonRecordingSpan(
-                    SpanContext(
-                        trace_id=int(record.trace_id, 16),
-                        span_id=int(record.root_span_id, 16),
-                        is_remote=True,
-                        trace_flags=TraceFlags(TraceFlags.SAMPLED),
-                    )
-                )
-            )
-        except ValueError:
-            parent_context = None
+    parent_context = restore_trace_context(record.trace_id, record.root_span_id)
     run_context = RunContext(
         run_id=record.run_id or str(uuid4()),
         conversation_id=record.conversation_id,
@@ -442,28 +384,29 @@ async def decide_approval(
         trigger="approval",
         approval_id=record.approval_id,
     )
-    root_span = get_tracer("jvs.api").start_span(
+    run = start_agent_trace(
         "jvs.approval_resume",
-        context=parent_context,
+        run_context,
+        tracer_name="jvs.api",
+        parent_context=parent_context,
+        attributes={"jvs.approval.decision": body.decision},
+        error_code="APPROVAL_RESUME_FAILED",
     )
-    set_span_kind(root_span, SPAN_KIND_AGENT)
-    set_run_attributes(root_span, run_context)
-    root_span.set_attribute("jvs.approval.decision", body.decision)
-    event_context = _event_context(run_context, root_span)
-    started_at = time.perf_counter()
+    event_context = run.event_context
 
     async def generate() -> AsyncGenerator[str, None]:
         reply_parts: list[str] = []
         failed = False
         next_approval_seen = False
-        stream = stream_agent_events(
-            agent,
-            resume,
-            conversation_id=record.conversation_id,
-            config={**run_config, "metadata": {"run_id": run_context.run_id}},
-        )
-        with trace.use_span(root_span, end_on_exit=True), bind_run_context(run_context):
+        stream = None
+        with run:
             try:
+                stream = stream_agent_events(
+                    agent,
+                    resume,
+                    conversation_id=record.conversation_id,
+                    config={**run_config, "metadata": {"run_id": run_context.run_id}},
+                )
                 async for raw_event in stream:
                     if raw_event["event"] == "text":
                         reply_parts.append(str(raw_event.get("content", "")))
@@ -495,13 +438,13 @@ async def decide_approval(
                         conversation_id=record.conversation_id,
                         reply=reply,
                         tool_calls=[record.tool_name],
-                        duration_ms=round((time.perf_counter() - started_at) * 1000),
+                        duration_ms=run.duration_ms,
                         **event_context,
                     )
                 )
             except Exception as exc:
                 failed = True
-                record_span_error(root_span, exc, error_code="APPROVAL_RESUME_FAILED")
+                run.record_error(exc)
                 logger.exception("恢复敏感工具失败 approval_id=%s", approval_id)
                 yield format_sse_event(
                     ChatStreamEvent(
@@ -513,7 +456,8 @@ async def decide_approval(
                 )
             finally:
                 approval_store.finish(approval_id, failed=failed)
-                await stream.aclose()
+                if stream is not None:
+                    await stream.aclose()
 
     return StreamingResponse(
         generate(),
@@ -522,8 +466,7 @@ async def decide_approval(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
-            "X-Run-ID": run_context.run_id,
-            "X-Trace-ID": _trace_id(root_span),
+            **run.response_headers(),
         },
     )
 

@@ -8,20 +8,11 @@ from zoneinfo import ZoneInfo
 
 from apscheduler.triggers.cron import CronTrigger
 from langchain_core.messages import HumanMessage
-from opentelemetry import trace
 
 from app.agent.graph import get_scheduled_agent
-from app.observability.attributes import (
-    OUTPUT_MIME_TYPE,
-    OUTPUT_VALUE,
-    SPAN_KIND_AGENT,
-    set_run_attributes,
-    set_span_kind,
-)
 from app.observability.callbacks import ObservabilityCallbackHandler
-from app.observability.context import RunContext, bind_run_context
-from app.observability.redaction import redact
-from app.observability.tracing import get_tracer, record_span_error
+from app.observability.context import RunContext
+from app.observability.run import agent_trace
 from app.scheduling.models import ScheduledTaskRun, TaskStatus
 from app.scheduling.repository import ScheduledTaskRepository
 
@@ -68,27 +59,25 @@ async def run_scheduled_task(
             trigger="scheduled",
             task_id=task_id,
         )
-        root_span = get_tracer("jvs.scheduling").start_span("jvs.scheduled_task")
-        set_span_kind(root_span, SPAN_KIND_AGENT)
-        set_run_attributes(root_span, run_context)
-        with trace.use_span(root_span, end_on_exit=True), bind_run_context(run_context):
-            try:
-                active_agent = agent or get_scheduled_agent()
-                result = await active_agent.ainvoke(
-                    {"messages": [HumanMessage(content=task.instructions)]},
-                    config={
-                        "configurable": {"thread_id": thread_id},
-                        "callbacks": [ObservabilityCallbackHandler()],
-                        "metadata": {"run_id": run_id, "task_id": task_id},
-                    },
-                )
-                messages = result.get("messages", [])
-                summary = str(messages[-1].content) if messages else "任务执行完成"
-                root_span.set_attribute(OUTPUT_VALUE, str(redact(summary)))
-                root_span.set_attribute(OUTPUT_MIME_TYPE, "text/plain")
-            except Exception as exc:
-                record_span_error(root_span, exc, error_code="SCHEDULED_TASK_FAILED")
-                raise
+        with agent_trace(
+            "jvs.scheduled_task",
+            run_context,
+            tracer_name="jvs.scheduling",
+            input_value=task.instructions,
+            error_code="SCHEDULED_TASK_FAILED",
+        ) as task_trace:
+            active_agent = agent or get_scheduled_agent()
+            result = await active_agent.ainvoke(
+                {"messages": [HumanMessage(content=task.instructions)]},
+                config={
+                    "configurable": {"thread_id": thread_id},
+                    "callbacks": [ObservabilityCallbackHandler()],
+                    "metadata": {"run_id": run_id, "task_id": task_id},
+                },
+            )
+            messages = result.get("messages", [])
+            summary = str(messages[-1].content) if messages else "任务执行完成"
+            task_trace.set_output(summary)
         completed = repository.update_run(
             run.id,
             status="succeeded",

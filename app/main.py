@@ -11,6 +11,7 @@ from app.api.routes import router
 from app.api.scheduled_tasks import router as scheduled_tasks_router
 from app.config import settings
 from app.logging import setup_logging
+from app.observability.middleware import TraceContextMiddleware
 from app.observability.tracing import init_tracing, shutdown_tracing
 from app.scheduling.service import scheduled_task_scheduler
 
@@ -36,6 +37,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(TraceContextMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],

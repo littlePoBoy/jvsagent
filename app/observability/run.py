@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from time import perf_counter
 from typing import Any
 
+from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.trace import Span
 
@@ -136,7 +137,7 @@ class AgentRunTrace:
         self.start()
         self._stack = ExitStack()
         self._stack.enter_context(
-            __import__("opentelemetry.trace", fromlist=["use_span"]).use_span(
+            trace.use_span(
                 self.span,
                 end_on_exit=False,
             )
