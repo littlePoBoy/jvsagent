@@ -17,6 +17,17 @@ class FakeAgent:
         return {"messages": [AIMessage(content="设备状态正常。")]}
 
 
+class FakeStreamAgent:
+    async def astream(self, _state, *args, **kwargs):
+        yield (
+            "messages",
+            (
+                AIMessage(content="设备状态正常。"),
+                {"langgraph_node": "agent"},
+            ),
+        )
+
+
 def test_sync_chat_returns_run_header_and_records_agent_span():
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
@@ -55,3 +66,62 @@ def test_sync_chat_restores_incoming_trace_context():
     root_span = next(span for span in exporter.get_finished_spans() if span.name == "jvs.chat")
     assert response.json()["trace_id"] == trace_id
     assert root_span.parent.span_id == int(parent_span_id, 16)
+
+
+def test_stream_chat_records_http_and_agent_span_in_same_trace():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+
+    with patch("app.api.routes.get_agent", return_value=FakeStreamAgent()):
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/chat/stream",
+                json={"message": "查询设备状态"},
+            )
+
+    assert response.status_code == 200
+    spans = exporter.get_finished_spans()
+    http_span = next(
+        span
+        for span in spans
+        if span.attributes.get("http.request.method") == "POST"
+        and span.attributes.get("url.path") == "/api/v1/chat/stream"
+    )
+    agent_span = next(span for span in spans if span.name == "jvs.chat.stream")
+
+    assert agent_span.context.trace_id == http_span.context.trace_id
+    assert agent_span.parent.span_id == http_span.context.span_id
+
+
+def test_stream_chat_http_span_continues_traceparent_and_parents_agent_span():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    trace_id = "0af7651916cd43dd8448eb211c80319c"
+    parent_span_id = "b7ad6b7169203331"
+
+    with patch("app.api.routes.get_agent", return_value=FakeStreamAgent()):
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/chat/stream",
+                json={"message": "查询设备状态"},
+                headers={"traceparent": f"00-{trace_id}-{parent_span_id}-01"},
+            )
+
+    assert response.status_code == 200
+    spans = exporter.get_finished_spans()
+    http_span = next(
+        span
+        for span in spans
+        if span.attributes.get("http.request.method") == "POST"
+        and span.attributes.get("url.path") == "/api/v1/chat/stream"
+    )
+    agent_span = next(span for span in spans if span.name == "jvs.chat.stream")
+
+    assert format(http_span.context.trace_id, "032x") == trace_id
+    assert http_span.parent.span_id == int(parent_span_id, 16)
+    assert agent_span.context.trace_id == http_span.context.trace_id
+    assert agent_span.parent.span_id == http_span.context.span_id
