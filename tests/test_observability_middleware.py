@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry import trace
 
 from app.observability.middleware import TraceContextMiddleware
+from app.observability.tracing import configure_tracing_for_tests, get_tracer
 
 
 async def test_trace_context_middleware_extracts_traceparent() -> None:
@@ -34,3 +38,28 @@ async def test_trace_context_middleware_extracts_traceparent() -> None:
     parent = trace.get_current_span(captured["context"]).get_span_context()
     assert format(parent.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
     assert format(parent.span_id, "016x") == "b7ad6b7169203331"
+
+
+async def test_trace_context_middleware_reuses_active_request_span() -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    captured: dict[str, object] = {}
+
+    async def downstream(scope, _receive, _send):
+        captured["span"] = trace.get_current_span(scope["state"]["trace_context"])
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(_message):
+        return None
+
+    scope = {"type": "http", "headers": []}
+    with get_tracer("tests").start_as_current_span("HTTP server") as server_span:
+        await TraceContextMiddleware(downstream)(scope, receive, send)
+
+    downstream_span = captured["span"].get_span_context()
+    assert downstream_span.span_id == server_span.context.span_id
+    assert len(exporter.get_finished_spans()) == 1
