@@ -11,9 +11,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
-from app.config import settings
 from app.observability.attributes import (
-    JVS_COST_TOTAL,
     JVS_USAGE_AVAILABLE,
     LLM_TOKEN_COUNT_TOTAL,
     TOOL_PARAMETERS,
@@ -62,9 +60,7 @@ def _handler_with_exporter() -> tuple[ObservabilityCallbackHandler, InMemorySpan
     return ObservabilityCallbackHandler(), exporter
 
 
-def test_llm_callback_records_usage_and_estimated_cost(monkeypatch):
-    monkeypatch.setattr(settings, "doubao_input_cost_per_million", 1.0)
-    monkeypatch.setattr(settings, "doubao_output_cost_per_million", 2.0)
+def test_llm_callback_records_usage_without_cost():
     handler, exporter = _handler_with_exporter()
 
     UsageChatModel().invoke(
@@ -78,10 +74,12 @@ def test_llm_callback_records_usage_and_estimated_cost(monkeypatch):
     span = exporter.get_finished_spans()[0]
     assert span.attributes[LLM_TOKEN_COUNT_TOTAL] == 120
     assert span.attributes[JVS_USAGE_AVAILABLE] is True
-    assert span.attributes[JVS_COST_TOTAL] == 0.00014
     assert span.attributes["jvs.prompt.id"] == "test-prompt"
     assert span.attributes["jvs.prompt.version"] == "2"
     assert span.status.status_code == StatusCode.OK
+    assert not any(
+        name.startswith(("llm.cost.", "jvs.cost.")) for name in span.attributes
+    )
 
 
 def test_tool_callback_redacts_input_and_output():
