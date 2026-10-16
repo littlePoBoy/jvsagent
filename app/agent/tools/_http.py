@@ -22,6 +22,7 @@ from app.observability.redaction import redact
 from app.observability.tracing import (
     get_tracer,
     langchain_parent_context,
+    mark_span_ok,
     record_span_error,
 )
 
@@ -120,6 +121,7 @@ def cloudsee_api_request(path: str, json: dict | None = None) -> dict:
             result = resp.json()
             span.set_attribute(OUTPUT_VALUE, str(redact(result)))
             span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
+            mark_span_ok(span)
             return result
     except httpx.ConnectError as e:
         span.set_attribute("jvs.error.code", "DEVICE_API_UNAVAILABLE")
@@ -187,6 +189,7 @@ def device_api_request(
             result = resp.json()
             span.set_attribute(OUTPUT_VALUE, str(redact(result)))
             span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
+            mark_span_ok(span)
             return result
     except httpx.ConnectError as e:
         span.set_attribute("jvs.error.code", "DEVICE_API_UNAVAILABLE")

@@ -5,7 +5,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.observability.attributes import HTTP_METHOD, HTTP_STATUS_CODE
 from app.observability.context import extract_trace_context
-from app.observability.tracing import get_tracer, record_span_error
+from app.observability.tracing import get_tracer, mark_span_ok, record_span_error
 
 
 class TraceContextMiddleware:
@@ -26,21 +26,20 @@ class TraceContextMiddleware:
         state = scope.setdefault("state", {})
 
         current_span = trace.get_current_span()
-        if current_span.get_span_context().is_valid:
-            state["trace_context"] = trace.set_span_in_context(current_span)
-            await self.app(scope, receive, send)
-            return
-
+        span_is_valid = current_span.get_span_context().is_valid
         method = str(scope.get("method", "HTTP"))
         path = str(scope.get("path", "/"))
-        request_span = get_tracer("jvs.http").start_span(
-            f"{method} {path}",
-            context=extract_trace_context(headers),
-            attributes={
-                HTTP_METHOD: method,
-                "url.path": path,
-            },
-        )
+        if span_is_valid:
+            request_span = current_span
+        else:
+            request_span = get_tracer("jvs.http").start_span(
+                f"{method} {path}",
+                context=extract_trace_context(headers),
+                attributes={
+                    HTTP_METHOD: method,
+                    "url.path": path,
+                },
+            )
         state["trace_context"] = trace.set_span_in_context(request_span)
         status_code: int | None = None
 
@@ -59,10 +58,11 @@ class TraceContextMiddleware:
         else:
             request_span.set_attribute(HTTP_STATUS_CODE, status_code or 500)
             if status_code is not None and status_code < 500:
-                request_span.set_status(trace.Status(trace.StatusCode.OK))
+                mark_span_ok(request_span)
             else:
                 request_span.set_status(
                     trace.Status(trace.StatusCode.ERROR, "HTTP request failed")
                 )
         finally:
-            request_span.end()
+            if not span_is_valid:
+                request_span.end()

@@ -24,6 +24,7 @@ from app.observability.redaction import redact
 from app.observability.tracing import (
     get_tracer,
     langchain_parent_context,
+    mark_span_ok,
     record_span_error,
 )
 from app.rag.loader import load_documents
@@ -157,6 +158,7 @@ class DoubaoEmbeddings(Embeddings):
                 record_span_error(span, exc, error_code="EMBEDDING_FAILED")
                 raise
             logger.info("embedding 完成: count=%d", total)
+            mark_span_ok(span)
             return [vector for vector in vectors if vector is not None]
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -224,11 +226,13 @@ def ingest_documents(source_dir: str = "knowledge") -> int:
         docs = load_documents(source_dir)
         if not docs:
             logger.warning("未加载到文档: source_dir=%s", source_dir)
+            mark_span_ok(span)
             return 0
 
         chunks = split_documents(docs)
         if not chunks:
             logger.warning("分块结果为空: docs=%d", len(docs))
+            mark_span_ok(span)
             return 0
 
         logger.info("准备写入 Milvus: docs=%d chunks=%d", len(docs), len(chunks))
@@ -247,6 +251,7 @@ def ingest_documents(source_dir: str = "knowledge") -> int:
             len(ids) if ids is not None else 0,
             elapsed,
         )
+        mark_span_ok(span)
         return len(chunks)
 
 
@@ -280,6 +285,7 @@ def get_retriever_tool():
             span.set_attribute("retrieval.document_count", len(results))
             if not results:
                 logger.info("检索无结果: query=%s", redact(query[:80]))
+                mark_span_ok(span)
                 return "未找到相关文档"
 
             logger.info("检索命中: count=%d", len(results))
@@ -291,6 +297,7 @@ def get_retriever_tool():
                 lines.append("")
             result = "\n".join(lines)
             span.set_attribute(OUTPUT_VALUE, str(redact(result)))
+            mark_span_ok(span)
             return result
 
     return search_knowledge_base

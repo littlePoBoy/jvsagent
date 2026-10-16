@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from opentelemetry import trace
-from opentelemetry.trace import StatusCode
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from app.observability.middleware import TraceContextMiddleware
 from app.observability.tracing import configure_tracing_for_tests, get_tracer

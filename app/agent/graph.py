@@ -40,6 +40,7 @@ from app.observability.redaction import redact
 from app.observability.tracing import (
     get_tracer,
     langchain_parent_context,
+    mark_span_ok,
     record_span_error,
 )
 from app.rag.retriever import get_retriever_tool
@@ -129,13 +130,17 @@ def trace_sensitive_tool_call(request: Any, execute: Any) -> Any:
         return execute(request)
     span = _start_tool_span(tool_call)
     try:
-        return execute(request)
+        result = execute(request)
     except BaseException as exc:
         if exc.__class__.__name__ in {"GraphInterrupt", "GraphBubbleUp"}:
             span.set_attribute("jvs.tool.interrupted", True)
+            mark_span_ok(span)
         else:
             record_span_error(span, exc)
         raise
+    else:
+        mark_span_ok(span)
+        return result
     finally:
         span.end()
 
@@ -146,13 +151,17 @@ async def trace_sensitive_tool_call_async(request: Any, execute: Any) -> Any:
         return await execute(request)
     span = _start_tool_span(tool_call)
     try:
-        return await execute(request)
+        result = await execute(request)
     except BaseException as exc:
         if exc.__class__.__name__ in {"GraphInterrupt", "GraphBubbleUp"}:
             span.set_attribute("jvs.tool.interrupted", True)
+            mark_span_ok(span)
         else:
             record_span_error(span, exc)
         raise
+    else:
+        mark_span_ok(span)
+        return result
     finally:
         span.end()
 
@@ -260,6 +269,7 @@ def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYST
                 response = await stream_llm_response(llm, messages, llm_config)
                 span.set_attribute(OUTPUT_VALUE, str(redact(response.model_dump())))
                 span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
+                mark_span_ok(span)
             except Exception as exc:
                 record_span_error(span, exc)
                 raise
@@ -360,6 +370,7 @@ def register_approval_interrupts(
             span.set_attribute(JVS_APPROVAL_ID, record.approval_id)
             span.set_attribute("jvs.approval.status", "pending")
             span.set_attribute("jvs.approval.risk_level", str(value.get("risk_level", "high")))
+            mark_span_ok(span)
         events.append(
             {
                 "event": "approval_required",

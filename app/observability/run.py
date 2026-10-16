@@ -22,7 +22,7 @@ from app.observability.attributes import (
 )
 from app.observability.context import RunContext, bind_run_context
 from app.observability.redaction import redact
-from app.observability.tracing import get_tracer, record_span_error
+from app.observability.tracing import get_tracer, mark_span_ok, record_span_error
 
 
 class AgentRunTrace:
@@ -52,6 +52,7 @@ class AgentRunTrace:
         self._stack: ExitStack | None = None
         self._started_at = perf_counter()
         self._finished = False
+        self._errored = False
 
     def start(self) -> AgentRunTrace:
         if self._span is not None:
@@ -125,11 +126,14 @@ class AgentRunTrace:
         )
 
     def record_error(self, error: BaseException) -> None:
+        self._errored = True
         record_span_error(self.span, error, error_code=self.error_code)
 
     def finish(self) -> None:
         if self._finished or self._span is None:
             return
+        if not self._errored:
+            mark_span_ok(self._span)
         self._span.end()
         self._finished = True
 

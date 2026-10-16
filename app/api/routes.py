@@ -40,7 +40,7 @@ from app.observability.attributes import (
 from app.observability.callbacks import ObservabilityCallbackHandler
 from app.observability.context import RunContext, restore_trace_context
 from app.observability.run import agent_trace, start_agent_trace
-from app.observability.tracing import get_tracer, record_span_error
+from app.observability.tracing import get_tracer, mark_span_ok, record_span_error
 from app.rag.retriever import ingest_documents
 
 logger = logging.getLogger(__name__)
@@ -358,6 +358,7 @@ async def decide_approval(
     try:
         record = approval_store.decide(approval_id, body.decision, body.device_sn)
         approval_span.set_attribute("jvs.approval.status", "executing")
+        mark_span_ok(approval_span)
     except ApprovalStateError as exc:
         record_span_error(approval_span, exc, error_code="APPROVAL_STATE_INVALID")
         status_code = 404 if "不存在" in str(exc) else 409

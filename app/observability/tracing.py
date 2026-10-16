@@ -125,6 +125,10 @@ def shutdown_tracing(timeout_millis: int = 5_000) -> None:
         _provider = None
 
 
+def mark_span_ok(span: Span) -> None:
+    span.set_status(trace.Status(trace.StatusCode.OK))
+
+
 def record_span_error(span: Span, error: BaseException, *, error_code: str | None = None) -> None:
     message = str(redact(str(error)))[:500]
     span.add_event(
