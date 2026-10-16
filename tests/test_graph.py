@@ -117,3 +117,49 @@ def test_doubao_model_accepts_empty_finish_delta():
     )
 
     assert generation is None
+
+
+@pytest.mark.asyncio
+async def test_agent_node_injects_date_only_system_prompt(monkeypatch):
+    import re
+
+    from langchain_core.messages import HumanMessage
+    from langchain_core.tools import tool
+
+    import app.agent.graph as graph_module
+
+    class RecordingLLM:
+        def __init__(self):
+            self.messages = None
+
+        def bind_tools(self, _tools):
+            return self
+
+        async def astream(self, messages, **_kwargs):
+            self.messages = messages
+            yield AIMessageChunk(content="完成")
+
+    @tool
+    def search_knowledge_base(query: str) -> str:
+        """测试检索工具。"""
+        return query
+
+    recording_llm = RecordingLLM()
+    monkeypatch.setattr(graph_module, "create_llm", lambda: recording_llm)
+    monkeypatch.setattr(graph_module, "all_tools", lambda: [])
+    monkeypatch.setattr(graph_module, "get_retriever_tool", lambda: search_knowledge_base)
+
+    graph = graph_module.build_graph()
+    await graph.ainvoke(
+        {
+            "messages": [HumanMessage(content="播放昨晚18:00-18:10的视频")],
+            "conversation_id": "test",
+            "device_context": {},
+        },
+        config={"configurable": {"thread_id": "date-prompt-test"}},
+    )
+
+    system_prompt = recording_llm.messages[0].content
+    assert system_prompt.startswith(graph_module.SYSTEM_PROMPT)
+    assert re.search(r"当前日期：\d{4}-\d{2}-\d{2}$", system_prompt)
+    assert not re.search(r"\d{2}:\d{2}", system_prompt)

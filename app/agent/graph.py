@@ -14,7 +14,7 @@ from langgraph.types import Command
 from opentelemetry.trace import get_current_span
 
 from app.agent.approvals import approval_store
-from app.agent.prompts import SYSTEM_PROMPT
+from app.agent.prompts import SYSTEM_PROMPT, render_system_prompt
 from app.agent.state import AgentState
 from app.agent.tools import all_tools
 from app.config import settings
@@ -229,7 +229,7 @@ def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYST
 
     async def agent_node(state: AgentState, config: RunnableConfig):
         """Agent 节点：调用 LLM 决定下一步动作。"""
-        messages = [SystemMessage(content=system_prompt)] + state["messages"]
+        messages = [SystemMessage(content=render_system_prompt(system_prompt))] + state["messages"]
         logger.info("Agent 调用 LLM: messages=%d", len(messages))
         tracer = get_tracer("jvs.agent")
         with tracer.start_as_current_span(

@@ -1,3 +1,6 @@
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
 SYSTEM_PROMPT = """你是一个智能设备管理助手，专门帮助用户管理和操作视频监控设备。
 
 你的能力包括：
@@ -19,3 +22,17 @@ SYSTEM_PROMPT = """你是一个智能设备管理助手，专门帮助用户管�
 - 如果工具返回错误，清晰地告知用户原因和建议
 - 对于批量操作，先确认再执行
 """
+
+
+def render_system_prompt(base_prompt: str, current_date: date | None = None) -> str:
+    """附加按天更新的日期上下文，避免模型猜测相对日期。"""
+    resolved_date = current_date or datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    separator = "" if base_prompt.endswith("\n") else "\n"
+    return (
+        f"{base_prompt}{separator}\n"
+        "时间规则：\n"
+        "- 系统时区：Asia/Shanghai\n"
+        "- 昨天、昨晚、今天、明天等相对日期必须按当前日期换算为 YYYY-MM-DD 后再调用工具\n"
+        "- 无法确定日期时询问用户，禁止猜测日期\n"
+        f"当前日期：{resolved_date.isoformat()}"
+    )
