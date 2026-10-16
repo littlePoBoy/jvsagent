@@ -61,14 +61,11 @@ class Settings(BaseSettings):
     trace_capture_tool_definitions: bool = False
     trace_capture_images: bool = False
 
-    # Token 成本估算
-    doubao_input_cost_per_million: float = Field(default=0.0, ge=0.0)
-    doubao_output_cost_per_million: float = Field(default=0.0, ge=0.0)
-    embedding_input_cost_per_million: float = Field(default=0.0, ge=0.0)
-    cost_currency: str = "CNY"
-    cost_price_version: str = "default"
-
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+    model_config = {
+        "env_file": ".env",
+        "env_file_encoding": "utf-8",
+        "extra": "ignore",
+    }
 
 
 settings = Settings()

@@ -274,7 +274,6 @@ AGENT  jvs.chat
 | `llm.token_count.prompt` | `1200` | 输入 Token |
 | `llm.token_count.completion` | `240` | 输出 Token |
 | `llm.token_count.total` | `1440` | 总 Token |
-| `jvs.cost.estimated_cny` | `0.0123` | 估算成本 |
 | `jvs.error.code` | `DEVICE_OFFLINE` | 业务错误码 |
 
 具体 Token 属性名称以当前 OpenInference 语义常量为准，不允许依赖字符串拼写。
@@ -332,19 +331,19 @@ app/observability/
 2. 自定义 Callback/Chunk 处理器读取 Doubao 返回的 `usage`；
 3. 将输入、输出和总 Token 写入同一个 LLM Span；
 4. 如果 API 未返回 Usage，将 `jvs.usage.available=false`，不本地猜测 Token；
-5. 根据模型单价计算估算成本。
+5. 不在应用侧计算或上报价格，成本由 Phoenix Model 配置和 Token 数量计算。
 
-### 8.2 成本配置
+### 8.2 Phoenix Model 配置
 
-建议按模型配置：
+在 Phoenix Model 中登记实际使用的模型，并配置输入、输出 Token 单价。配置时注意：
 
-```text
-DOUBAO_INPUT_COST_PER_MILLION
-DOUBAO_OUTPUT_COST_PER_MILLION
-EMBEDDING_INPUT_COST_PER_MILLION
-```
+- 模型名必须与 Span 中的 `llm.model_name` 完全一致，例如
+  `doubao-seed-2-1-lite-260915`；
+- Provider 与 Span 中的 `llm.provider` 保持一致；
+- 单价和币种按 Phoenix Model 页面支持的配置填写。
 
-成本结果标记为 `estimated`，并在 Phoenix 中保留币种和计价版本。
+应用只上报 `llm.token_count.*`，不写入 `llm.cost.*`，避免应用价格与 Phoenix Model
+价格形成两个数据源。
 
 ## 9. Prompt 管理
 
@@ -738,15 +737,9 @@ TRACE_CAPTURE_PROMPTS=true
 TRACE_CAPTURE_TOOL_DEFINITIONS=false
 TRACE_CAPTURE_IMAGES=false
 
-# Cost estimation
-DOUBAO_INPUT_COST_PER_MILLION=0.8
-DOUBAO_OUTPUT_COST_PER_MILLION=2.7
-EMBEDDING_INPUT_COST_PER_MILLION=0
-COST_CURRENCY=CNY
-COST_PRICE_VERSION=default
 ```
 
-真实模型价格应由部署环境配置，并在成本记录中保存价格版本。
+模型价格在 Phoenix Model 中配置，不通过应用环境变量维护。
 
 ## 18. 验收标准
 
@@ -756,7 +749,7 @@ COST_PRICE_VERSION=default
 - [ ] `conversation_id/thread_id/run_id/tool_call_id/approval_id` 可以关联；
 - [ ] LLM、Tool、RAG、Device API、Approval 的父子关系正确；
 - [ ] LLM Span 包含模型、Token、耗时和错误；
-- [ ] 成本字段明确标记为估算值；
+- [ ] Phoenix Model 能根据 Token 数显示模型成本；
 - [ ] Prompt 版本可以回溯；
 - [ ] Trace 可以保存为 Dataset Case；
 - [ ] Dataset 可以运行自动评测；

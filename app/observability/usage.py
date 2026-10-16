@@ -94,14 +94,3 @@ def merge_usage(usages: Iterable[TokenUsage]) -> TokenUsage:
 def extract_token_usage(values: Iterable[Any]) -> TokenUsage:
     payloads = [payload for value in values if (payload := _usage_payload(value)) is not None]
     return merge_usage(_from_payload(payload) for payload in payloads)
-
-
-def estimated_cost(
-    usage: TokenUsage,
-    *,
-    input_per_million: float,
-    output_per_million: float,
-) -> float:
-    return (
-        usage.prompt * input_per_million + usage.completion * output_per_million
-    ) / 1_000_000

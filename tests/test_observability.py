@@ -14,7 +14,7 @@ from app.observability.context import RunContext, bind_run_context, current_run_
 from app.observability.prompt import prompt_metadata
 from app.observability.redaction import redact
 from app.observability.tracing import configure_tracing_for_tests, get_tracer, record_span_error
-from app.observability.usage import TokenUsage, estimated_cost, extract_token_usage
+from app.observability.usage import TokenUsage, extract_token_usage
 
 
 def test_redact_removes_secrets_tokens_and_signed_query_values():
@@ -37,7 +37,7 @@ def test_redact_removes_secrets_tokens_and_signed_query_values():
     assert result["nested"][0]["device_sn"] == "camera-001"
 
 
-def test_extract_token_usage_and_estimated_cost():
+def test_extract_token_usage():
     chunk = SimpleNamespace(
         usage_metadata={"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}
     )
@@ -45,7 +45,6 @@ def test_extract_token_usage_and_estimated_cost():
     usage = extract_token_usage([chunk])
 
     assert usage == TokenUsage(prompt=100, completion=20, total=120, available=True)
-    assert estimated_cost(usage, input_per_million=1.0, output_per_million=2.0) == 0.00014
 
 
 def test_extract_token_usage_prefers_nonzero_doubao_payload():
@@ -92,11 +91,6 @@ def test_observability_config_appends_otlp_trace_path():
             trace_capture_prompts=True,
             trace_capture_tool_definitions=False,
             trace_capture_images=False,
-            doubao_input_cost_per_million=0.0,
-            doubao_output_cost_per_million=0.0,
-            embedding_input_cost_per_million=0.0,
-            cost_currency="CNY",
-            cost_price_version="default",
         )
     )
 
