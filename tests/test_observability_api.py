@@ -63,9 +63,17 @@ def test_sync_chat_restores_incoming_trace_context():
                 headers={"traceparent": f"00-{trace_id}-{parent_span_id}-01"},
             )
 
-    root_span = next(span for span in exporter.get_finished_spans() if span.name == "jvs.chat")
+    spans = exporter.get_finished_spans()
+    http_span = next(
+        span
+        for span in spans
+        if span.attributes.get("http.request.method") == "POST"
+        and span.attributes.get("url.path") == "/api/v1/chat"
+    )
+    root_span = next(span for span in spans if span.name == "jvs.chat")
     assert response.json()["trace_id"] == trace_id
-    assert root_span.parent.span_id == int(parent_span_id, 16)
+    assert http_span.parent.span_id == int(parent_span_id, 16)
+    assert root_span.parent.span_id == http_span.context.span_id
 
 
 def test_stream_chat_records_http_and_agent_span_in_same_trace():

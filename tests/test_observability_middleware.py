@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry import trace
 
 from app.observability.middleware import TraceContextMiddleware
 from app.observability.tracing import configure_tracing_for_tests, get_tracer
 
 
 async def test_trace_context_middleware_extracts_traceparent() -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
     captured: dict[str, object] = {}
 
     async def downstream(scope, _receive, _send):
@@ -35,9 +39,10 @@ async def test_trace_context_middleware_extracts_traceparent() -> None:
 
     await TraceContextMiddleware(downstream)(scope, receive, send)
 
-    parent = trace.get_current_span(captured["context"]).get_span_context()
-    assert format(parent.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
-    assert format(parent.span_id, "016x") == "b7ad6b7169203331"
+    request_span = trace.get_current_span(captured["context"])
+    request_context = request_span.get_span_context()
+    assert format(request_context.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
+    assert format(request_span.parent.span_id, "016x") == "b7ad6b7169203331"
 
 
 async def test_trace_context_middleware_reuses_active_request_span() -> None:
