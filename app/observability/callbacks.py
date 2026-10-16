@@ -13,20 +13,12 @@ from app.config import settings
 from app.observability.attributes import (
     INPUT_MIME_TYPE,
     INPUT_VALUE,
-    JVS_COST_CURRENCY,
-    JVS_COST_ESTIMATED,
-    JVS_COST_ESTIMATED_CNY,
-    JVS_COST_PRICE_VERSION,
-    JVS_COST_TOTAL,
     JVS_MODEL_PROVIDER,
     JVS_PROMPT_HASH,
     JVS_PROMPT_ID,
     JVS_PROMPT_VERSION,
     JVS_TOOL_CALL_ID,
     JVS_USAGE_AVAILABLE,
-    LLM_COST_COMPLETION,
-    LLM_COST_PROMPT,
-    LLM_COST_TOTAL,
     LLM_MODEL_NAME,
     LLM_PROVIDER,
     LLM_TOKEN_COUNT_COMPLETION,
@@ -39,7 +31,7 @@ from app.observability.attributes import (
 )
 from app.observability.redaction import redact
 from app.observability.tracing import record_span_error
-from app.observability.usage import estimated_cost, extract_token_usage
+from app.observability.usage import extract_token_usage
 
 
 class ObservabilityCallbackHandler(BaseCallbackHandler):
@@ -118,28 +110,12 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         usage = extract_token_usage([response])
-        cost = estimated_cost(
-            usage,
-            input_per_million=settings.doubao_input_cost_per_million,
-            output_per_million=settings.doubao_output_cost_per_million,
-        )
-        prompt_cost = usage.prompt * settings.doubao_input_cost_per_million / 1_000_000
-        completion_cost = usage.completion * settings.doubao_output_cost_per_million / 1_000_000
         attributes: dict[str, Any] = {
             LLM_TOKEN_COUNT_PROMPT: usage.prompt,
             LLM_TOKEN_COUNT_COMPLETION: usage.completion,
             LLM_TOKEN_COUNT_TOTAL: usage.total,
             JVS_USAGE_AVAILABLE: usage.available,
-            LLM_COST_PROMPT: prompt_cost,
-            LLM_COST_COMPLETION: completion_cost,
-            LLM_COST_TOTAL: cost,
-            JVS_COST_TOTAL: cost,
-            JVS_COST_ESTIMATED: True,
-            JVS_COST_CURRENCY: settings.cost_currency,
-            JVS_COST_PRICE_VERSION: settings.cost_price_version,
         }
-        if settings.cost_currency.upper() == "CNY":
-            attributes[JVS_COST_ESTIMATED_CNY] = cost
         if settings.trace_capture_outputs:
             output = "\n".join(
                 str(generation.message.content)
