@@ -12,9 +12,9 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 
 from app.main import app
-from app.rag import retriever as rag_retriever
-from app.rag.retriever import DoubaoEmbeddings
 from app.observability.tracing import configure_tracing_for_tests
+from app.rag import retriever as rag_retriever
+from app.rag.retriever import DoubaoEmbeddings, ingest_documents
 from app.rag.splitter import split_documents
 
 
@@ -135,7 +135,9 @@ class TestDoubaoEmbeddings:
 
         assert vectors == [[1.0], [2.0], [3.0]]
         assert client.post.call_count == 3
-        span = next(span for span in exporter.get_finished_spans() if span.name == "jvs.embedding.batch")
+        span = next(
+            span for span in exporter.get_finished_spans() if span.name == "jvs.embedding.batch"
+        )
         assert span.status.status_code == StatusCode.OK
 
     def test_embed_documents_empty(self):
@@ -175,3 +177,31 @@ class TestDoubaoEmbeddings:
             client.post.return_value = fail
             with pytest.raises(Exception, match="server error"):
                 emb.embed_documents(["a", "b"])
+
+
+class TestSpanStatus:
+    @patch("app.rag.retriever.get_vector_store")
+    @patch("app.rag.retriever.split_documents")
+    @patch("app.rag.retriever.load_documents")
+    def test_ingest_documents_marks_span_ok(
+        self,
+        mock_load,
+        mock_split,
+        mock_get_store,
+    ):
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        configure_tracing_for_tests(provider)
+        chunk = Document(page_content="知识", metadata={"source": "test.md"})
+        mock_load.return_value = [chunk]
+        mock_split.return_value = [chunk]
+        mock_get_store.return_value.add_documents.return_value = ["id-1"]
+
+        count = ingest_documents("knowledge")
+
+        assert count == 1
+        span = next(
+            span for span in exporter.get_finished_spans() if span.name == "jvs.rag.ingest"
+        )
+        assert span.status.status_code == StatusCode.OK
