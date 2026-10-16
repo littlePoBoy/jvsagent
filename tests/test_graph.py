@@ -1,15 +1,22 @@
 """Agent 图流式模型调用测试。"""
 
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 
 import pytest
 from langchain_core.messages import AIMessageChunk
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from app.agent.graph import (
     DoubaoChatOpenAI,
     extract_chunk_content,
     stream_llm_response,
+    trace_sensitive_tool_call,
 )
+from app.observability.tracing import configure_tracing_for_tests
 
 
 class FakeStreamingLLM:
@@ -163,3 +170,24 @@ async def test_agent_node_injects_date_only_system_prompt(monkeypatch):
     assert system_prompt.startswith(graph_module.SYSTEM_PROMPT)
     assert re.search(r"当前日期：\d{4}-\d{2}-\d{2}$", system_prompt)
     assert not re.search(r"\d{2}:\d{2}", system_prompt)
+
+
+def test_sensitive_tool_span_marks_success():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    request = SimpleNamespace(
+        tool_call={
+            "name": "reboot_device",
+            "args": {"device_sn": "camera-001"},
+            "id": "call-1",
+        }
+    )
+
+    result = trace_sensitive_tool_call(request, lambda _request: "完成")
+
+    assert result == "完成"
+    span = exporter.get_finished_spans()[0]
+    assert span.name == "tool.reboot_device"
+    assert span.status.status_code == StatusCode.OK

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from opentelemetry import trace
+from opentelemetry.trace import StatusCode
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -18,8 +19,10 @@ async def test_trace_context_middleware_extracts_traceparent() -> None:
     configure_tracing_for_tests(provider)
     captured: dict[str, object] = {}
 
-    async def downstream(scope, _receive, _send):
+    async def downstream(scope, _receive, send):
         captured["context"] = scope["state"]["trace_context"]
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
 
     async def receive():
         return {"type": "http.request", "body": b"", "more_body": False}
@@ -43,6 +46,7 @@ async def test_trace_context_middleware_extracts_traceparent() -> None:
     request_context = request_span.get_span_context()
     assert format(request_context.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
     assert format(request_span.parent.span_id, "016x") == "b7ad6b7169203331"
+    assert exporter.get_finished_spans()[0].status.status_code == StatusCode.OK
 
 
 async def test_trace_context_middleware_reuses_active_request_span() -> None:
@@ -52,8 +56,10 @@ async def test_trace_context_middleware_reuses_active_request_span() -> None:
     configure_tracing_for_tests(provider)
     captured: dict[str, object] = {}
 
-    async def downstream(scope, _receive, _send):
+    async def downstream(scope, _receive, send):
         captured["span"] = trace.get_current_span(scope["state"]["trace_context"])
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
 
     async def receive():
         return {"type": "http.request", "body": b"", "more_body": False}
@@ -67,4 +73,5 @@ async def test_trace_context_middleware_reuses_active_request_span() -> None:
 
     downstream_span = captured["span"].get_span_context()
     assert downstream_span.span_id == server_span.context.span_id
+    assert server_span.status.status_code == StatusCode.OK
     assert len(exporter.get_finished_spans()) == 1

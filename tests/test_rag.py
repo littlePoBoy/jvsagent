@@ -6,10 +6,15 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from app.main import app
 from app.rag import retriever as rag_retriever
 from app.rag.retriever import DoubaoEmbeddings
+from app.observability.tracing import configure_tracing_for_tests
 from app.rag.splitter import split_documents
 
 
@@ -109,6 +114,10 @@ class TestDoubaoEmbeddings:
         )
 
     def test_embed_documents_preserves_order_under_concurrency(self):
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        configure_tracing_for_tests(provider)
         delays = {"slow": 0.05, "fast": 0.01, "mid": 0.02}
 
         values = {"slow": 1.0, "fast": 2.0, "mid": 3.0}
@@ -126,6 +135,8 @@ class TestDoubaoEmbeddings:
 
         assert vectors == [[1.0], [2.0], [3.0]]
         assert client.post.call_count == 3
+        span = next(span for span in exporter.get_finished_spans() if span.name == "jvs.embedding.batch")
+        assert span.status.status_code == StatusCode.OK
 
     def test_embed_documents_empty(self):
         emb = self._embeddings()

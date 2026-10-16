@@ -71,6 +71,7 @@ def test_agent_trace_records_context_attributes_and_child_parent() -> None:
         "X-Run-ID": "run-1",
         "X-Trace-ID": format(root.context.trace_id, "032x"),
     }
+    assert root.status.status_code == StatusCode.OK
 
 
 def test_agent_trace_records_output_and_redacted_error() -> None:

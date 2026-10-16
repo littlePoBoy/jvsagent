@@ -9,6 +9,7 @@ from langchain_core.tools import tool
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from app.config import settings
 from app.observability.attributes import (
@@ -80,6 +81,7 @@ def test_llm_callback_records_usage_and_estimated_cost(monkeypatch):
     assert span.attributes[JVS_COST_TOTAL] == 0.00014
     assert span.attributes["jvs.prompt.id"] == "test-prompt"
     assert span.attributes["jvs.prompt.version"] == "2"
+    assert span.status.status_code == StatusCode.OK
 
 
 def test_tool_callback_redacts_input_and_output():
@@ -98,6 +100,7 @@ def test_tool_callback_redacts_input_and_output():
     span = exporter.get_finished_spans()[0]
     assert "signed" not in span.attributes[TOOL_PARAMETERS]
     assert "secret" not in span.attributes["output.value"]
+    assert span.status.status_code == StatusCode.OK
 
 
 def test_callback_spans_are_children_of_current_agent_span():

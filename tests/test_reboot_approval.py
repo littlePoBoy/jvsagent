@@ -5,10 +5,15 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessageChunk, ToolMessage
 from langgraph.types import Command, Interrupt
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from app.agent.approvals import approval_store
 from app.main import app
 from app.memory.conversation import Conversation, conversation_store
+from app.observability.tracing import configure_tracing_for_tests
 
 
 class ApprovalStreamAgent:
@@ -74,6 +79,10 @@ def parse_sse_events(text: str) -> list[tuple[str, dict]]:
 
 
 def test_chat_stream_emits_approval_and_resume_decision():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
     approval_store.clear()
     conversation_store._conversations["conversation-reboot"] = Conversation(
         "conversation-reboot"
@@ -117,6 +126,19 @@ def test_chat_stream_emits_approval_and_resume_decision():
                     json={"decision": "approve", "device_sn": "camera-001"},
                 )
                 assert duplicate.status_code == 409
+
+                spans = exporter.get_finished_spans()
+                required_span = next(
+                    span for span in spans if span.name == "jvs.approval.required"
+                )
+                decision_spans = [
+                    span for span in spans if span.name == "jvs.approval.decision"
+                ]
+                assert required_span.status.status_code == StatusCode.OK
+                assert [span.status.status_code for span in decision_spans] == [
+                    StatusCode.OK,
+                    StatusCode.ERROR,
+                ]
     finally:
         conversation_store._conversations.pop("conversation-reboot", None)
         approval_store.clear()

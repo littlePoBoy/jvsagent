@@ -1,0 +1,41 @@
+"""外部 HTTP 请求 Span 状态测试。"""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
+
+from app.agent.tools._http import cloudsee_api_request
+from app.observability.tracing import configure_tracing_for_tests
+
+
+def test_cloudsee_success_span_marks_ok():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    response = MagicMock()
+    response.status_code = 200
+    response.json.return_value = {"code": 1000, "data": {}}
+
+    with (
+        patch(
+            "app.agent.tools._http._token_manager.get_token",
+            return_value="test-token",
+        ),
+        patch("app.agent.tools._http.httpx.Client") as client_cls,
+    ):
+        client_cls.return_value.__enter__.return_value.post.return_value = response
+        result = cloudsee_api_request(
+            "/v1/api/device/get_list",
+            json={"pageStart": 1, "pageSize": 10},
+        )
+
+    assert result == {"code": 1000, "data": {}}
+    span = exporter.get_finished_spans()[0]
+    assert span.name == "cloudsee.get_list"
+    assert span.status.status_code == StatusCode.OK
