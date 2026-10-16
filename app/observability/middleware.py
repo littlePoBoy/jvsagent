@@ -41,25 +41,37 @@ class TraceContextMiddleware:
                 },
             )
         state["trace_context"] = trace.set_span_in_context(request_span)
-        status_code: int | None = None
+        status_recorded = False
+        response_completed = False
 
         async def send_wrapper(message: Message) -> None:
-            nonlocal status_code
+            nonlocal response_completed, status_recorded
             if message.get("type") == "http.response.start":
                 status_code = int(message.get("status", 500))
+                request_span.set_attribute(HTTP_STATUS_CODE, status_code)
+                if status_code < 500:
+                    mark_span_ok(request_span)
+                else:
+                    request_span.set_status(
+                        trace.Status(trace.StatusCode.ERROR, "HTTP request failed")
+                    )
+                status_recorded = True
+            if message.get("type") == "http.response.body" and not message.get(
+                "more_body", False
+            ):
+                response_completed = True
             await send(message)
 
         try:
             with trace.use_span(request_span, end_on_exit=False):
                 await self.app(scope, receive, send_wrapper)
         except Exception as exc:
-            record_span_error(request_span, exc, error_code="HTTP_REQUEST_FAILED")
+            if not response_completed:
+                record_span_error(request_span, exc, error_code="HTTP_REQUEST_FAILED")
             raise
         else:
-            request_span.set_attribute(HTTP_STATUS_CODE, status_code or 500)
-            if status_code is not None and status_code < 500:
-                mark_span_ok(request_span)
-            else:
+            if not status_recorded and not response_completed:
+                request_span.set_attribute(HTTP_STATUS_CODE, 500)
                 request_span.set_status(
                     trace.Status(trace.StatusCode.ERROR, "HTTP request failed")
                 )
