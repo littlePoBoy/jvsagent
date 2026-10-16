@@ -75,3 +75,45 @@ async def test_trace_context_middleware_reuses_active_request_span() -> None:
     assert downstream_span.span_id == server_span.context.span_id
     assert server_span.status.status_code == StatusCode.OK
     assert len(exporter.get_finished_spans()) == 1
+
+
+async def test_trace_context_middleware_sets_status_before_outer_send_ends_span() -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    tracer = get_tracer("tests")
+
+    async def downstream(_scope, _receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(_message):
+        return None
+
+    async def outer_telemetry(scope, receive, send):
+        span = tracer.start_span("HTTP server")
+        finished = False
+
+        async def end_on_send(message):
+            nonlocal finished
+            await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                finished = True
+                span.end()
+
+        try:
+            with trace.use_span(span, end_on_exit=False):
+                await TraceContextMiddleware(downstream)(scope, receive, end_on_send)
+        finally:
+            if not finished:
+                span.end()
+
+    scope = {"type": "http", "headers": []}
+    await outer_telemetry(scope, receive, send)
+
+    span = exporter.get_finished_spans()[0]
+    assert span.status.status_code == StatusCode.OK
