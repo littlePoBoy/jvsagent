@@ -145,3 +145,25 @@ export interface ScheduledTaskRun {
 }
 
 export type TaskFilter = 'active' | 'paused' | 'all'
+
+export interface AlarmMessage {
+  id: string
+  event_id: string
+  message_type: string
+  alarm_time: string
+  device_sn: string
+  device_name: string
+  channel_id: string
+  alarm_type: string
+  alarm_status: string
+  message_data: Record<string, unknown>
+  received_at: string
+}
+
+export interface AlarmMessageListResponse {
+  messages: AlarmMessage[]
+  alarm_types: string[]
+  total: number
+  page: number
+  page_size: number
+}

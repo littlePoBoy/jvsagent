@@ -98,6 +98,32 @@ class KnowledgeUploadResponse(BaseModel):
     message: str
 
 
+class AlarmMessageResponse(BaseModel):
+    """接收到的报警消息。"""
+
+    id: str
+    event_id: str
+    message_type: str
+    alarm_time: str
+    device_sn: str
+    device_name: str
+    channel_id: str
+    alarm_type: str
+    alarm_status: str
+    message_data: dict
+    received_at: str
+
+
+class AlarmMessageListResponse(BaseModel):
+    """报警消息列表。"""
+
+    messages: list[AlarmMessageResponse]
+    alarm_types: list[str]
+    total: int
+    page: int
+    page_size: int
+
+
 class ConversationHistoryResponse(BaseModel):
     """对话历史响应。"""
 

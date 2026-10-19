@@ -28,6 +28,21 @@
                         </span>
                         定时任务
                     </button>
+                    <button
+                        type="button"
+                        class="sidebar-menu-item"
+                        :class="{ active: activeView === 'alarms' }"
+                        :aria-current="activeView === 'alarms' ? 'page' : undefined"
+                        @click="showAlarmMessages"
+                    >
+                        <span class="sidebar-menu-icon" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" focusable="false">
+                                <path d="M8 3.2a3.2 3.2 0 0 0-3.2 3.2v2.2L3.5 11h9l-1.3-2.4V6.4A3.2 3.2 0 0 0 8 3.2Z"></path>
+                                <path d="M6.4 12.2a1.7 1.7 0 0 0 3.2 0"></path>
+                            </svg>
+                        </span>
+                        报警消息
+                    </button>
                 </nav>
             </div>
 
@@ -259,11 +274,16 @@
         </div>
 
         <ScheduledTasks
+            v-else-if="activeView === 'tasks'"
             :api-base-url="API_BASE_URL"
-            v-else
             :device-list="deviceList"
             :is-loading-devices="isLoadingDevices"
             :device-error="deviceError"
+        />
+
+        <AlarmMessages
+            v-else
+            :api-base-url="API_BASE_URL"
         />
     </main>
 </template>
@@ -289,6 +309,7 @@ import {
 } from "./composables/useConversations";
 import { fetchDevices } from "./composables/useDevices";
 import AgentComposer from "./components/AgentComposer.vue";
+import AlarmMessages from "./components/AlarmMessages.vue";
 import ScheduledTasks from "./components/ScheduledTasks.vue";
 import VideoPlayer from "./components/VideoPlayer.vue";
 import type {
@@ -305,7 +326,7 @@ import { renderMarkdown } from "./utils/renderMarkdown";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
-const activeView = ref<"chat" | "tasks">("chat");
+const activeView = ref<"chat" | "tasks" | "alarms">("chat");
 const input = ref("");
 const messages = ref<ChatMessage[]>([]);
 const conversationId = ref<string | null>(null);
@@ -328,6 +349,10 @@ function toggleConversationHistory() {
 
 function showScheduledTasks() {
     activeView.value = "tasks";
+}
+
+function showAlarmMessages() {
+    activeView.value = "alarms";
 }
 
 function scrollToLatest() {

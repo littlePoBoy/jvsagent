@@ -72,6 +72,9 @@ class MessageStore:
 
             CREATE INDEX IF NOT EXISTS idx_device_messages_message_type
             ON device_messages(message_type, received_at DESC);
+
+            CREATE INDEX IF NOT EXISTS idx_device_messages_alarm_type
+            ON device_messages(alarm_type, received_at DESC);
             """
         )
 
@@ -107,6 +110,85 @@ class MessageStore:
                 values,
             )
             return cursor.rowcount == 1
+
+    def list_messages(
+        self,
+        alarm_type: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> list[dict[str, Any]]:
+        """按接收时间倒序分页查询报警消息。"""
+        where = ""
+        params: list[Any] = []
+        if alarm_type is not None and alarm_type.strip():
+            where = "WHERE alarm_type = ?"
+            params.append(alarm_type.strip())
+
+        params.extend([page_size, (page - 1) * page_size])
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT id, event_id, message_type, alarm_time, device_sn,
+                       device_name, channel_id, alarm_type, alarm_status,
+                       message_data, received_at
+                FROM device_messages
+                {where}
+                ORDER BY received_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,
+                params,
+            ).fetchall()
+
+        messages: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                message_data = json.loads(row["message_data"])
+            except TypeError, json.JSONDecodeError:
+                message_data = {}
+            messages.append(
+                {
+                    "id": row["id"],
+                    "event_id": row["event_id"],
+                    "message_type": row["message_type"],
+                    "alarm_time": row["alarm_time"],
+                    "device_sn": row["device_sn"],
+                    "device_name": row["device_name"],
+                    "channel_id": row["channel_id"],
+                    "alarm_type": row["alarm_type"],
+                    "alarm_status": row["alarm_status"],
+                    "message_data": message_data,
+                    "received_at": row["received_at"],
+                }
+            )
+        return messages
+
+    def count_messages(self, alarm_type: str | None = None) -> int:
+        """统计符合条件的报警消息数量。"""
+        where = ""
+        params: list[Any] = []
+        if alarm_type is not None and alarm_type.strip():
+            where = "WHERE alarm_type = ?"
+            params.append(alarm_type.strip())
+
+        with self._connection() as connection:
+            row = connection.execute(
+                f"SELECT COUNT(*) AS count FROM device_messages {where}",
+                params,
+            ).fetchone()
+        return int(row["count"]) if row else 0
+
+    def list_alarm_types(self) -> list[str]:
+        """返回已收到的报警类型。"""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT DISTINCT alarm_type
+                FROM device_messages
+                WHERE alarm_type != ''
+                ORDER BY alarm_type
+                """
+            ).fetchall()
+        return [str(row["alarm_type"]) for row in rows]
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
