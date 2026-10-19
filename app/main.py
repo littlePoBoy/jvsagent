@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.messages import router as messages_router
 from app.api.routes import router
 from app.api.scheduled_tasks import router as scheduled_tasks_router
 from app.config import settings
@@ -48,6 +49,7 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api/v1")
+app.include_router(messages_router, prefix="/api/v1")
 app.include_router(scheduled_tasks_router, prefix="/api/v1")
 
 logger.info("应用启动 log_level=%s", settings.log_level)

@@ -37,6 +37,7 @@ class Settings(BaseSettings):
 
     # SQLite
     scheduled_tasks_db_path: str = "data/scheduled-tasks.db"
+    messages_db_path: str = "data/messages.db"
     conversations_db_path: str = "data/conversations.db"
 
     # 日志

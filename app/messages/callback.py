@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from app.config import settings
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _extract_event_id(payload: dict[str, Any]) -> str:
+    for key in ("alarmUUID", "alarmUuid", "alarm_uuid", "messageId", "messageID", "message_id"):
+        value = payload.get(key)
+        if value is not None and str(value).strip():
+            return str(value)
+    return ""
+
+
+def _extract_field(message_data: dict[str, Any], key: str) -> str:
+    value = message_data.get(key)
+    if value is None:
+        return ""
+    return str(value)
+
+
+class MessageStore:
+    """慧视云消息回调的 SQLite 存储。"""
+
+    def __init__(self, database_path: str | Path | None = None):
+        self.database_path = Path(
+            database_path if database_path is not None else settings.messages_db_path
+        )
+        self.initialize()
+
+    def initialize(self) -> None:
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connection() as connection:
+            self._ensure_schema(connection)
+
+    @staticmethod
+    def _ensure_schema(connection: sqlite3.Connection) -> None:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS device_messages (
+                id TEXT PRIMARY KEY,
+                event_id TEXT NOT NULL DEFAULT '',
+                message_type TEXT NOT NULL,
+                alarm_time TEXT NOT NULL,
+                device_sn TEXT NOT NULL DEFAULT '',
+                device_name TEXT NOT NULL DEFAULT '',
+                channel_id TEXT NOT NULL DEFAULT '',
+                alarm_type TEXT NOT NULL DEFAULT '',
+                alarm_status TEXT NOT NULL DEFAULT '',
+                message_data TEXT NOT NULL,
+                raw_payload TEXT NOT NULL,
+                received_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_device_messages_received_at
+            ON device_messages(received_at DESC);
+
+            CREATE INDEX IF NOT EXISTS idx_device_messages_device_sn
+            ON device_messages(device_sn, received_at DESC);
+
+            CREATE INDEX IF NOT EXISTS idx_device_messages_message_type
+            ON device_messages(message_type, received_at DESC);
+            """
+        )
+
+    def save(self, payload: dict[str, Any]) -> bool:
+        """保存一条消息。"""
+        message_data = payload.get("messageData", {})
+        event_id = _extract_event_id(payload)
+        canonical_payload = _canonical_json(payload)
+
+        values = (
+            str(uuid.uuid4()),
+            event_id,
+            str(payload["messageType"]),
+            str(payload["alarmTime"]),
+            _extract_field(message_data, "deviceSn"),
+            _extract_field(message_data, "deviceName"),
+            _extract_field(message_data, "channelId"),
+            _extract_field(message_data, "alarmType"),
+            _extract_field(message_data, "alarmStatus"),
+            _canonical_json(message_data),
+            canonical_payload,
+            datetime.now(timezone.utc).isoformat(),
+        )
+        with self._connection() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO device_messages (
+                    id, event_id, message_type, alarm_time,
+                    device_sn, device_name, channel_id, alarm_type,
+                    alarm_status, message_data, raw_payload, received_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                values,
+            )
+            return cursor.rowcount == 1
+
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        connection = sqlite3.connect(self.database_path)
+        connection.row_factory = sqlite3.Row
+        self._ensure_schema(connection)
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+
+message_store = MessageStore()
