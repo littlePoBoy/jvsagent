@@ -190,6 +190,22 @@ class MessageStore:
             ).fetchall()
         return [str(row["alarm_type"]) for row in rows]
 
+    def summarize_alarm_types(self) -> list[dict[str, Any]]:
+        """按报警类型统计全部消息数量。"""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT alarm_type, COUNT(*) AS count
+                FROM device_messages
+                GROUP BY alarm_type
+                ORDER BY count DESC, alarm_type ASC
+                """
+            ).fetchall()
+        return [
+            {"alarm_type": str(row["alarm_type"]), "count": int(row["count"])}
+            for row in rows
+        ]
+
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.database_path)

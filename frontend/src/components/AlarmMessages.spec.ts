@@ -28,6 +28,11 @@ const message: AlarmMessage = {
 const response: AlarmMessageListResponse = {
   messages: [message],
   alarm_types: ['motion', 'offline'],
+  alarm_type_summary: [
+    { alarm_type: 'motion', count: 28 },
+    { alarm_type: 'offline', count: 11 },
+    { alarm_type: '', count: 2 },
+  ],
   total: 41,
   page: 1,
   page_size: 20,
@@ -53,16 +58,24 @@ describe('报警消息页面', () => {
 
     expect(root.textContent).toContain('报警消息')
     expect(root.textContent).toContain('大厅摄像头')
+    expect(root.querySelector('.alarms-content')?.firstElementChild).toBe(
+      root.querySelector('.alarm-summary-section'),
+    )
     expect(root.querySelector('table.alarm-table')).not.toBeNull()
-    expect(root.querySelectorAll('.alarm-table th')).toHaveLength(8)
+    expect(root.querySelectorAll('.alarm-table th')).toHaveLength(6)
+    expect(root.querySelectorAll('.alarm-summary-card')).toHaveLength(3)
+    expect(root.textContent).toContain('未分类')
+    expect(
+      root.querySelector('.alarm-summary-card strong')?.textContent?.trim(),
+    ).toBe('28')
     expect(fetchAlarmMessages).toHaveBeenCalledWith(
       'http://localhost:8000',
       '',
       1,
-      20,
+      10,
     )
     expect(root.textContent).toContain('共 41 条消息')
-    expect(root.textContent).toContain('第 1 / 3 页')
+    expect(root.textContent).toContain('第 1 / 5 页')
 
     const select = root.querySelector<HTMLSelectElement>('.alarm-filter select')
     expect(select).not.toBeNull()
@@ -75,7 +88,7 @@ describe('报警消息页面', () => {
       'http://localhost:8000',
       'offline',
       1,
-      20,
+      10,
     )
 
     const nextPage = Array.from(root.querySelectorAll('button')).find(
@@ -89,7 +102,7 @@ describe('报警消息页面', () => {
       'http://localhost:8000',
       'offline',
       2,
-      20,
+      10,
     )
     app.unmount()
   })

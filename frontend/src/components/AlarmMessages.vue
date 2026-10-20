@@ -1,10 +1,32 @@
 <template>
     <section class="alarms-panel">
         <div class="alarms-content">
+            <section
+                v-if="!isLoading && !error"
+                class="alarm-summary-section"
+                aria-labelledby="alarm-summary-title"
+            >
+                <div class="alarm-summary-header">
+                    <h1 id="alarm-summary-title">类型汇总</h1>
+                    <span>按报警类型统计</span>
+                </div>
+                <div v-if="alarmTypeSummary.length" class="alarm-summary-grid">
+                    <article
+                        v-for="summary in alarmTypeSummary"
+                        :key="summary.alarm_type || 'unclassified'"
+                        class="alarm-summary-card"
+                    >
+                        <span>{{ summary.alarm_type || '未分类' }}</span>
+                        <strong>{{ summary.count }}</strong>
+                        <small>条消息</small>
+                    </article>
+                </div>
+                <p v-else class="alarm-summary-empty">暂无分类数据</p>
+            </section>
+
             <header class="alarms-header">
                 <div>
-                    <h1>报警消息</h1>
-                    <p>查看设备平台接收到的报警消息，按接收时间倒序展示。</p>
+                    <h1>消息列表</h1>
                 </div>
                 <label class="alarm-filter">
                     <span>报警类型</span>
@@ -109,7 +131,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { fetchAlarmMessages } from '../composables/useAlarmMessages'
-import type { AlarmMessage } from '../types'
+import type { AlarmMessage, AlarmTypeSummary } from '../types'
 
 interface Props {
     apiBaseUrl: string
@@ -119,6 +141,7 @@ const props = defineProps<Props>()
 
 const messages = ref<AlarmMessage[]>([])
 const alarmTypes = ref<string[]>([])
+const alarmTypeSummary = ref<AlarmTypeSummary[]>([])
 const selectedAlarmType = ref('')
 const currentPage = ref(1)
 const pageSize = 10
@@ -142,6 +165,7 @@ async function loadMessages() {
         )
         messages.value = response.messages
         alarmTypes.value = response.alarm_types
+        alarmTypeSummary.value = response.alarm_type_summary
         total.value = response.total
     } catch (requestError) {
         error.value = requestError instanceof Error ? requestError.message : '加载报警消息失败'

@@ -44,6 +44,10 @@ def test_alarm_messages_are_returned_newest_first(
         "camera-1",
     ]
     assert payload["alarm_types"] == ["motion", "offline"]
+    assert payload["alarm_type_summary"] == [
+        {"alarm_type": "motion", "count": 2},
+        {"alarm_type": "offline", "count": 1},
+    ]
     assert payload["messages"][0]["alarm_type"] == "motion"
     assert payload["total"] == 3
     assert payload["page"] == 1
@@ -89,3 +93,33 @@ def test_alarm_messages_support_pagination(tmp_path: Path, monkeypatch):
     assert payload["total"] == 3
     assert payload["page"] == 2
     assert payload["page_size"] == 2
+
+
+def test_alarm_type_summary_is_not_limited_to_current_page(
+    tmp_path: Path,
+    monkeypatch,
+):
+    store = MessageStore(tmp_path / "messages.db")
+    monkeypatch.setattr("app.api.messages.message_store", store)
+    for index in range(3):
+        store.save(
+            make_payload(
+                "motion",
+                f"2026-10-19T0{index}:00:00+08:00",
+                f"camera-{index}",
+            )
+        )
+    store.save(make_payload("offline", "2026-10-19T10:00:00+08:00", "camera-3"))
+
+    response = TestClient(app).get(
+        "/api/v1/messages",
+        params={"page_size": 1},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["messages"]) == 1
+    assert payload["alarm_type_summary"] == [
+        {"alarm_type": "motion", "count": 3},
+        {"alarm_type": "offline", "count": 1},
+    ]

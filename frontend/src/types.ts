@@ -160,9 +160,15 @@ export interface AlarmMessage {
   received_at: string
 }
 
+export interface AlarmTypeSummary {
+  alarm_type: string
+  count: number
+}
+
 export interface AlarmMessageListResponse {
   messages: AlarmMessage[]
   alarm_types: string[]
+  alarm_type_summary: AlarmTypeSummary[]
   total: number
   page: number
   page_size: number

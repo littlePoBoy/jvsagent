@@ -114,11 +114,19 @@ class AlarmMessageResponse(BaseModel):
     received_at: str
 
 
+class AlarmTypeSummary(BaseModel):
+    """按报警类型汇总的消息数量。"""
+
+    alarm_type: str
+    count: int
+
+
 class AlarmMessageListResponse(BaseModel):
     """报警消息列表。"""
 
     messages: list[AlarmMessageResponse]
     alarm_types: list[str]
+    alarm_type_summary: list[AlarmTypeSummary]
     total: int
     page: int
     page_size: int

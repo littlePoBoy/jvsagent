@@ -5,7 +5,11 @@ import logging
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from app.api.schemas import AlarmMessageListResponse, AlarmMessageResponse
+from app.api.schemas import (
+    AlarmMessageListResponse,
+    AlarmMessageResponse,
+    AlarmTypeSummary,
+)
 from app.messages.callback import message_store
 
 logger = logging.getLogger(__name__)
@@ -32,6 +36,10 @@ def list_alarm_messages(
     return AlarmMessageListResponse(
         messages=[AlarmMessageResponse(**message) for message in messages],
         alarm_types=message_store.list_alarm_types(),
+        alarm_type_summary=[
+            AlarmTypeSummary(**summary)
+            for summary in message_store.summarize_alarm_types()
+        ],
         total=message_store.count_messages(alarm_type=alarm_type),
         page=page,
         page_size=page_size,
