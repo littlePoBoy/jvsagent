@@ -123,3 +123,37 @@ def test_alarm_type_summary_is_not_limited_to_current_page(
         {"alarm_type": "motion", "count": 3},
         {"alarm_type": "offline", "count": 1},
     ]
+
+
+def test_alarm_type_summary_labels_login_and_logout_messages(
+    tmp_path: Path,
+    monkeypatch,
+):
+    store = MessageStore(tmp_path / "messages.db")
+    monkeypatch.setattr("app.api.messages.message_store", store)
+
+    for index in range(2):
+        store.save(
+            {
+                "messageType": "device_login_message",
+                "alarmTime": f"2026-10-26T10:0{index}:00+08:00",
+                "messageData": {"deviceSn": f"camera-login-{index}"},
+            }
+        )
+    store.save(
+        {
+            "messageType": "device_logout_message",
+            "alarmTime": "2026-10-26T10:02:00+08:00",
+            "messageData": {"deviceSn": "camera-logout"},
+        }
+    )
+    store.save(make_payload("", "2026-10-26T10:03:00+08:00", "camera-other"))
+
+    response = TestClient(app).get("/api/v1/messages")
+
+    assert response.status_code == 200
+    summary = {
+        item["alarm_type"]: item["count"]
+        for item in response.json()["alarm_type_summary"]
+    }
+    assert summary == {"online": 2, "offline": 1, "": 1}

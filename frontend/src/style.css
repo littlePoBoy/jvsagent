@@ -1741,3 +1741,124 @@ textarea::placeholder { color: #8c8c8c; }
     justify-content: flex-end;
   }
 }
+
+.offline-alert-overlay {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1000;
+  width: min(420px, calc(100vw - 40px));
+  pointer-events: none;
+}
+
+.offline-alert-dialog {
+  width: 100%;
+  padding: 22px;
+  border: 1px solid rgba(180, 35, 24, .24);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 18px 48px rgba(13, 13, 13, .18);
+  pointer-events: auto;
+}
+
+.offline-alert-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.offline-alert-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: #ffffff;
+  background: #b42318;
+  font-weight: 700;
+}
+
+.offline-alert-heading h2,
+.offline-alert-heading p {
+  margin: 0;
+}
+
+.offline-alert-heading h2 {
+  color: #8f1d14;
+  font-size: 18px;
+  line-height: 26px;
+}
+
+.offline-alert-heading p {
+  margin-top: 2px;
+  color: #666666;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.offline-alert-details {
+  display: grid;
+  gap: 10px;
+  margin: 20px 0 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: #fff7f6;
+}
+
+.offline-alert-details div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.offline-alert-details dt,
+.offline-alert-details dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.offline-alert-details dt {
+  color: #777777;
+}
+
+.offline-alert-details dd {
+  color: #252525;
+  font-weight: 600;
+  text-align: right;
+}
+
+.offline-alert-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.offline-alert-actions button {
+  min-height: 36px;
+  padding: 6px 15px;
+  border: 1px solid rgba(0, 0, 0, .18);
+  border-radius: 999px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.offline-alert-view {
+  color: #ffffff !important;
+  border-color: #b42318 !important;
+  background: #b42318 !important;
+}
+
+.offline-alert-view:hover {
+  background: #8f1d14 !important;
+}
+
+@media (max-width: 640px) {
+  .offline-alert-overlay {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+  }
+}

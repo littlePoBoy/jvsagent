@@ -16,7 +16,7 @@
                         :key="summary.alarm_type || 'unclassified'"
                         class="alarm-summary-card"
                     >
-                        <span>{{ summary.alarm_type || '未分类' }}</span>
+                        <span>{{ summary.alarm_type || '—' }}</span>
                         <strong>{{ summary.count }}</strong>
                         <small>条消息</small>
                     </article>
@@ -70,7 +70,7 @@
                                         <time :datetime="message.received_at">{{ formatTime(message.received_at) }}</time>
                                     </td> -->
                                     <td>
-                                        <span class="alarm-type">{{ message.alarm_type || '未分类' }}</span>
+                                        <span class="alarm-type">{{ alarmTypeLabel(message) }}</span>
                                     </td>
                                     <td>{{ message.device_name || message.device_sn || '未知设备' }}</td>
 
@@ -189,6 +189,16 @@ function goToPage(page: number) {
 
 function toggleMessageDetails(messageId: string) {
     expandedMessageId.value = expandedMessageId.value === messageId ? null : messageId
+}
+
+function alarmTypeLabel(message: AlarmMessage) {
+    if (message.message_type === 'device_login_message') {
+        return 'online'
+    }
+    if (message.message_type === 'device_logout_message') {
+        return 'offline'
+    }
+    return message.alarm_type || '—'
 }
 
 function formatTime(value: string) {

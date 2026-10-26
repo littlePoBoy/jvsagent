@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { streamChat, submitApprovalDecision } from './composables/useChatStream'
 import { fetchDevices } from './composables/useDevices'
+import { createOfflineAlertStream } from './composables/useOfflineAlerts'
 import { createScheduledTask, previewScheduledTask } from './composables/useScheduledTasks'
 
 vi.mock('./composables/useChatStream', () => ({
@@ -21,6 +22,10 @@ vi.mock('./composables/useConversations', () => ({
 
 vi.mock('./composables/useDevices', () => ({
   fetchDevices: vi.fn().mockResolvedValue({ total: 0, items: [] }),
+}))
+
+vi.mock('./composables/useOfflineAlerts', () => ({
+  createOfflineAlertStream: vi.fn(() => vi.fn()),
 }))
 
 vi.mock('./composables/useScheduledTasks', () => ({
@@ -57,6 +62,38 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
   localStorage.clear()
   document.body.innerHTML = ''
+})
+
+describe('设备离线提醒', () => {
+  it('在当前页面展示设备离线弹窗', async () => {
+    vi.mocked(createOfflineAlertStream).mockImplementation((_apiBaseUrl, onAlert) => {
+      onAlert({
+        id: 'message-1',
+        event_id: 'event-1',
+        message_type: 'device_alarm_message',
+        alarm_time: '2026-10-26T10:00:00+08:00',
+        device_sn: 'camera-1',
+        device_name: '大厅摄像头',
+        channel_id: '1',
+        alarm_type: 'offline',
+        alarm_status: 'start',
+        message_data: { alarmType: 'offline' },
+        received_at: '2026-10-26T10:00:01+08:00',
+      })
+      return vi.fn()
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(App)
+    app.mount(root)
+    await nextTick()
+
+    expect(root.querySelector('.offline-alert-dialog')).not.toBeNull()
+    expect(root.textContent).toContain('设备离线')
+    expect(root.textContent).toContain('大厅摄像头')
+    app.unmount()
+  })
 })
 
 describe('历史会话导航', () => {

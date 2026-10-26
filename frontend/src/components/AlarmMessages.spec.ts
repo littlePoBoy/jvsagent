@@ -64,7 +64,7 @@ describe('报警消息页面', () => {
     expect(root.querySelector('table.alarm-table')).not.toBeNull()
     expect(root.querySelectorAll('.alarm-table th')).toHaveLength(6)
     expect(root.querySelectorAll('.alarm-summary-card')).toHaveLength(3)
-    expect(root.textContent).toContain('未分类')
+    expect(root.textContent).not.toContain('未分类')
     expect(
       root.querySelector('.alarm-summary-card strong')?.textContent?.trim(),
     ).toBe('28')
@@ -104,6 +104,49 @@ describe('报警消息页面', () => {
       2,
       10,
     )
+    app.unmount()
+  })
+
+  it('报警类型展示 online 和 offline', async () => {
+    vi.mocked(fetchAlarmMessages).mockResolvedValue({
+      ...response,
+      messages: [
+        {
+          ...message,
+          message_type: 'device_login_message',
+          alarm_type: '',
+        },
+        {
+          ...message,
+          id: 'message-2',
+          event_id: 'event-2',
+          message_type: 'device_logout_message',
+          alarm_type: '',
+        },
+      ],
+      alarm_types: [],
+      alarm_type_summary: [
+        { alarm_type: 'online', count: 1 },
+        { alarm_type: 'offline', count: 1 },
+      ],
+      total: 2,
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(AlarmMessages, {
+      apiBaseUrl: 'http://localhost:8000',
+    })
+    app.mount(root)
+    await Promise.resolve()
+    await nextTick()
+
+    const labels = Array.from(root.querySelectorAll('.alarm-type')).map(
+      (element) => element.textContent?.trim(),
+    )
+    expect(labels).toEqual(['online', 'offline'])
+    expect(root.textContent).toContain('online')
+    expect(root.textContent).toContain('offline')
     app.unmount()
   })
 })

@@ -78,14 +78,16 @@ class MessageStore:
             """
         )
 
-    def save(self, payload: dict[str, Any]) -> bool:
-        """保存一条消息。"""
+    def save(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """保存一条消息，并返回标准化后的消息记录。"""
         message_data = payload.get("messageData", {})
         event_id = _extract_event_id(payload)
         canonical_payload = _canonical_json(payload)
 
+        message_id = str(uuid.uuid4())
+        received_at = datetime.now(timezone.utc).isoformat()
         values = (
-            str(uuid.uuid4()),
+            message_id,
             event_id,
             str(payload["messageType"]),
             str(payload["alarmTime"]),
@@ -96,7 +98,7 @@ class MessageStore:
             _extract_field(message_data, "alarmStatus"),
             _canonical_json(message_data),
             canonical_payload,
-            datetime.now(timezone.utc).isoformat(),
+            received_at,
         )
         with self._connection() as connection:
             cursor = connection.execute(
@@ -109,7 +111,22 @@ class MessageStore:
                 """,
                 values,
             )
-            return cursor.rowcount == 1
+            if cursor.rowcount != 1:
+                return None
+
+        return {
+            "id": message_id,
+            "event_id": event_id,
+            "message_type": str(payload["messageType"]),
+            "alarm_time": str(payload["alarmTime"]),
+            "device_sn": _extract_field(message_data, "deviceSn"),
+            "device_name": _extract_field(message_data, "deviceName"),
+            "channel_id": _extract_field(message_data, "channelId"),
+            "alarm_type": _extract_field(message_data, "alarmType"),
+            "alarm_status": _extract_field(message_data, "alarmStatus"),
+            "message_data": message_data,
+            "received_at": received_at,
+        }
 
     def list_messages(
         self,
@@ -195,9 +212,22 @@ class MessageStore:
         with self._connection() as connection:
             rows = connection.execute(
                 """
-                SELECT alarm_type, COUNT(*) AS count
+                SELECT
+                    CASE
+                        WHEN alarm_type != '' THEN alarm_type
+                        WHEN message_type = 'device_login_message' THEN 'online'
+                        WHEN message_type = 'device_logout_message' THEN 'offline'
+                        ELSE ''
+                    END AS alarm_type,
+                    COUNT(*) AS count
                 FROM device_messages
-                GROUP BY alarm_type
+                GROUP BY
+                    CASE
+                        WHEN alarm_type != '' THEN alarm_type
+                        WHEN message_type = 'device_login_message' THEN 'online'
+                        WHEN message_type = 'device_logout_message' THEN 'offline'
+                        ELSE ''
+                    END
                 ORDER BY count DESC, alarm_type ASC
                 """
             ).fetchall()

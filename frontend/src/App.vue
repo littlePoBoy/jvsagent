@@ -285,11 +285,19 @@
             v-else
             :api-base-url="API_BASE_URL"
         />
+
+        <OfflineAlertDialog
+            v-if="currentOfflineAlert"
+            :alert="currentOfflineAlert"
+            @close="dismissOfflineAlert"
+            @view="viewOfflineAlert"
+        />
     </main>
 </template>
 
 <script setup lang="ts">
 import {
+    computed,
     nextTick,
     onBeforeUnmount,
     onMounted,
@@ -308,11 +316,14 @@ import {
     fetchConversations,
 } from "./composables/useConversations";
 import { fetchDevices } from "./composables/useDevices";
+import { createOfflineAlertStream } from "./composables/useOfflineAlerts";
 import AgentComposer from "./components/AgentComposer.vue";
 import AlarmMessages from "./components/AlarmMessages.vue";
+import OfflineAlertDialog from "./components/OfflineAlertDialog.vue";
 import ScheduledTasks from "./components/ScheduledTasks.vue";
 import VideoPlayer from "./components/VideoPlayer.vue";
 import type {
+    AlarmMessage,
     ChatMessage,
     ApprovalRequest,
     ConversationSummary,
@@ -340,7 +351,10 @@ const deviceList = ref<DeviceListResponse | null>(null);
 const deviceError = ref("");
 const error = ref("");
 const conversationEl = ref<HTMLElement | null>(null);
+const offlineAlerts = ref<AlarmMessage[]>([]);
+const currentOfflineAlert = computed(() => offlineAlerts.value[0] ?? null);
 let activeRequest: AbortController | null = null;
+let stopOfflineAlerts: (() => void) | null = null;
 let scrollScheduled = false;
 
 function toggleConversationHistory() {
@@ -353,6 +367,15 @@ function showScheduledTasks() {
 
 function showAlarmMessages() {
     activeView.value = "alarms";
+}
+
+function dismissOfflineAlert() {
+    offlineAlerts.value.shift();
+}
+
+function viewOfflineAlert() {
+    activeView.value = "alarms";
+    dismissOfflineAlert();
 }
 
 function scrollToLatest() {
@@ -369,10 +392,16 @@ function scrollToLatest() {
 }
 
 watch(() => messages.value.length, scrollToLatest);
-onBeforeUnmount(() => activeRequest?.abort());
+onBeforeUnmount(() => {
+    activeRequest?.abort();
+    stopOfflineAlerts?.();
+});
 onMounted(() => {
     void loadConversations();
     void loadDevices();
+    stopOfflineAlerts = createOfflineAlertStream(API_BASE_URL, (alert) => {
+        offlineAlerts.value.push(alert);
+    });
 });
 
 function toolLabel(name: string) {
