@@ -42,6 +42,7 @@ export interface JWebPlayerOptions {
 
 export interface JWebPlayerInstance {
   on(event: string, listener: (value?: unknown) => void): void
+  FullScreen(): void
   once(event: string, listener: (value?: unknown) => void): void
   Play(options: { url: string; deviceName?: string }): Promise<void>
   Stop(): void

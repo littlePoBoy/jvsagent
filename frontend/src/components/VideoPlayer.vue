@@ -10,9 +10,14 @@ const props = defineProps<{ video: VideoPlayerRecord }>();
 
 const containerEl = ref<HTMLElement | null>(null);
 const errorMessage = ref("");
+const isPlayerReady = ref(false);
 let player: JWebPlayerInstance | null = null;
 let codecTimeout: ReturnType<typeof setTimeout> | null = null;
 let disposed = false;
+
+function toggleFullscreen() {
+    player?.FullScreen();
+}
 
 function describeError(value: unknown): string {
     if (typeof value === "string") {
@@ -74,6 +79,9 @@ onMounted(async () => {
             url: props.video.playUrl,
             deviceName: props.video.deviceSn || "未命名设备",
         });
+        if (!disposed) {
+            isPlayerReady.value = true;
+        }
     } catch (error) {
         if (!disposed) {
             errorMessage.value = describeError(error);
@@ -106,7 +114,19 @@ onBeforeUnmount(() => {
                 {{ video.deviceSn || "未知设备" }} · 通道 {{ video.channelId }}
             </span>
         </header>
-        <div ref="containerEl" class="video-player-container" aria-label="视频播放画面">
+        <div class="video-player-stage">
+            <div ref="containerEl" class="video-player-container" aria-label="视频播放画面">
+            </div>
+            <button
+                v-if="isPlayerReady"
+                type="button"
+                class="video-fullscreen-button"
+                aria-label="全屏或退出全屏"
+                title="全屏或退出全屏"
+                @click="toggleFullscreen"
+            >
+                <span aria-hidden="true">⛶</span>
+            </button>
         </div>
         <p v-if="errorMessage" class="video-player-error" role="alert">
             {{ errorMessage }}

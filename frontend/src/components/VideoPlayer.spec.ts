@@ -18,6 +18,7 @@ interface TestJWebPlayer {
   options: JWebPlayerOptions
   listeners: Map<string, Array<(value?: unknown) => void>>
   Play: ReturnType<typeof vi.fn>
+  FullScreen: ReturnType<typeof vi.fn>
   Stop: ReturnType<typeof vi.fn>
   Destroy: ReturnType<typeof vi.fn>
 }
@@ -42,6 +43,7 @@ describe('VideoPlayer', () => {
       options: JWebPlayerOptions
       listeners = new Map<string, Array<(value?: unknown) => void>>()
       Play = vi.fn(async () => {})
+      FullScreen = vi.fn()
       Stop = vi.fn()
       Destroy = vi.fn(async () => {})
 
@@ -82,6 +84,14 @@ describe('VideoPlayer', () => {
       url: video.playUrl,
       deviceName: video.deviceSn,
     })
+    await Promise.resolve()
+    await nextTick()
+
+    const fullscreenButton = root.querySelector<HTMLButtonElement>('.video-fullscreen-button')
+    expect(fullscreenButton).not.toBeNull()
+    expect(fullscreenButton?.getAttribute('aria-label')).toBe('全屏或退出全屏')
+    fullscreenButton?.click()
+    expect(instances[0].FullScreen).toHaveBeenCalledOnce()
 
     app.unmount()
     expect(instances[0].Stop).toHaveBeenCalledOnce()
@@ -109,6 +119,7 @@ describe('VideoPlayer', () => {
       Play = vi.fn(async () => {
         throw new Error('播放地址已过期')
       })
+      FullScreen = vi.fn()
       Stop = vi.fn()
       Destroy = vi.fn(async () => {})
 

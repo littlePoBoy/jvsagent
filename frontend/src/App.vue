@@ -188,7 +188,12 @@
                         </details>
                         <div v-if="message.images?.length" class="snapshot-list" aria-label="巡检快照">
                             <figure v-for="snapshot in message.images" :key="snapshot.toolCallId" class="snapshot">
-                                <img :src="snapshot.url" :alt="`设备 ${snapshot.deviceSn || '未知'} 的巡检快照`"/>
+                                <img
+                                    :src="snapshot.url"
+                                    :alt="`设备 ${snapshot.deviceSn || '未知'} 的巡检快照`"
+                                    title="双击查看大图"
+                                    @dblclick="openSnapshotPreview(snapshot)"
+                                />
                                 <figcaption>
                                     巡检快照<template v-if="snapshot.deviceSn">
                                         · {{ snapshot.deviceSn }}</template>
@@ -254,6 +259,34 @@
                     </template>
                 </article>
             </section>
+
+            <div
+                v-if="enlargedSnapshot"
+                ref="snapshotPreviewEl"
+                class="snapshot-preview-overlay"
+                role="dialog"
+                aria-modal="true"
+                :aria-label="`设备 ${enlargedSnapshot.deviceSn || '未知'} 的巡检快照预览`"
+                tabindex="-1"
+                @click.self="closeSnapshotPreview"
+                @keydown.esc="closeSnapshotPreview"
+            >
+                <button
+                    type="button"
+                    class="snapshot-preview-close"
+                    aria-label="关闭图片预览"
+                    title="关闭图片预览"
+                    @click="closeSnapshotPreview"
+                >
+                    ×
+                </button>
+                <img
+                    :src="enlargedSnapshot.url"
+                    :alt="`设备 ${enlargedSnapshot.deviceSn || '未知'} 的巡检快照大图`"
+                    title="双击关闭大图"
+                    @dblclick="closeSnapshotPreview"
+                />
+            </div>
 
             <footer class="composer">
                 <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -351,6 +384,8 @@ const deviceList = ref<DeviceListResponse | null>(null);
 const deviceError = ref("");
 const error = ref("");
 const conversationEl = ref<HTMLElement | null>(null);
+const snapshotPreviewEl = ref<HTMLElement | null>(null);
+const enlargedSnapshot = ref<SnapshotImage | null>(null);
 const offlineAlerts = ref<AlarmMessage[]>([]);
 const currentOfflineAlert = computed(() => offlineAlerts.value[0] ?? null);
 let activeRequest: AbortController | null = null;
@@ -403,6 +438,15 @@ onMounted(() => {
         offlineAlerts.value.push(alert);
     });
 });
+
+function openSnapshotPreview(snapshot: SnapshotImage) {
+    enlargedSnapshot.value = snapshot;
+    nextTick(() => snapshotPreviewEl.value?.focus());
+}
+
+function closeSnapshotPreview() {
+    enlargedSnapshot.value = null;
+}
 
 function toolLabel(name: string) {
     if (name === "inspect_device_scene") {

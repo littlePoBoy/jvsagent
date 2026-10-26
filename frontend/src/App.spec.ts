@@ -206,6 +206,57 @@ describe('历史会话导航', () => {
   })
 })
 
+describe('巡检快照预览', () => {
+  it('双击快照打开大图，再次双击关闭', async () => {
+    vi.mocked(streamChat).mockImplementation(async ({ onEvent }) => {
+      onEvent({
+        event: 'snapshot',
+        data: {
+          tool_call_id: 'call-snapshot',
+          image_url: 'https://images.example.com/snapshot.png',
+          device_sn: 'camera-001',
+        },
+      })
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: vi.fn(),
+    })
+    const app = createApp(App)
+    app.mount(root)
+    await nextTick()
+
+    const input = root.querySelector<HTMLTextAreaElement>('#chat-input')
+    const form = root.querySelector<HTMLFormElement>('.composer form')
+    input!.value = '巡检 camera-001'
+    input!.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    const snapshot = root.querySelector<HTMLImageElement>('.snapshot img')
+    expect(snapshot).not.toBeNull()
+    snapshot!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await nextTick()
+
+    const preview = root.querySelector<HTMLDivElement>('.snapshot-preview-overlay')
+    const previewImage = preview?.querySelector<HTMLImageElement>('img')
+    expect(preview).not.toBeNull()
+    expect(previewImage?.src).toBe('https://images.example.com/snapshot.png')
+
+    previewImage!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await nextTick()
+
+    expect(root.querySelector('.snapshot-preview-overlay')).toBeNull()
+    app.unmount()
+  })
+})
+
 describe('设备 @ 联想', () => {
   it('输入框显示设备名称，提交给后台时使用设备 SN', async () => {
     vi.mocked(fetchDevices).mockResolvedValue({
