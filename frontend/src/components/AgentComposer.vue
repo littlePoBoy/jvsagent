@@ -55,6 +55,7 @@
             :placeholder="placeholder"
             rows="1"
             @blur="closeMentionMenu"
+            @input="resizeTextarea"
             @keydown="handleComposerKeydown"
         ></textarea>
         <button
@@ -118,6 +119,21 @@ watch(mentionSuggestions, async () => {
     updateMentionMenuPlacement();
 });
 
+watch(draft, async () => {
+    await nextTick();
+    resizeTextarea();
+});
+
+function resizeTextarea() {
+    const textarea = inputEl.value;
+    if (!textarea) {
+        return;
+    }
+
+    textarea.style.height = "auto";
+    textarea.style.height = `${textarea.scrollHeight}px`;
+}
+
 function updateMentionMenuPlacement() {
     const menu = mentionMenuEl.value;
     const form = inputEl.value?.form;
@@ -146,11 +162,14 @@ function updateMentionMenuPlacement() {
 }
 
 onMounted(() => {
+    resizeTextarea();
     window.addEventListener("resize", updateMentionMenuPlacement);
+    window.addEventListener("resize", resizeTextarea);
 });
 
 onBeforeUnmount(() => {
     window.removeEventListener("resize", updateMentionMenuPlacement);
+    window.removeEventListener("resize", resizeTextarea);
 });
 
 function mentionOptionIndex(device: DeviceListResponse["items"][number]) {

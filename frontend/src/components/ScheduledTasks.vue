@@ -189,6 +189,12 @@ let refreshTimer: number | undefined
 
 const recommendations = [
     {
+        icon: '!',
+        title: '每日报警消息汇总',
+        description: '每天汇总报警消息，按类型统计并整理重点。',
+        prompt: '每天早上 9 点汇总过去 24 小时的报警消息，按报警类型统计数量，并列出重点设备和异常。',
+    },
+    {
         icon: '◷',
         title: '每日设备状态简报',
         description: '每天早上汇总在线和离线设备。',

@@ -52,6 +52,28 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+describe('定时任务推荐', () => {
+  it('将每日报警消息汇总放在推荐列表首位', async () => {
+    vi.mocked(fetchScheduledTasks).mockResolvedValue([])
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(ScheduledTasks, {
+      apiBaseUrl: 'http://localhost:8000',
+      deviceList: null,
+      isLoadingDevices: false,
+      deviceError: '',
+    })
+    app.mount(root)
+    await Promise.resolve()
+    await nextTick()
+
+    const recommendations = Array.from(root.querySelectorAll('.recommendation'))
+    expect(recommendations[0]?.textContent).toContain('每日报警消息汇总')
+    app.unmount()
+  })
+})
+
 describe('定时任务执行结果', () => {
   it('不在任务卡片展示结果，点击后展开执行记录', async () => {
     vi.mocked(fetchScheduledTasks).mockResolvedValue([{ ...task, last_run: run }])
