@@ -239,6 +239,12 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   background: #fcfcfc;
 }
 
+.sidebar-footer {
+  margin-top: auto;
+  padding: 15px 10px 14px;
+  border-top: 1px solid #e5e5e5;
+}
+
 .topbar {
   display: flex;
   justify-content: space-between;
@@ -266,9 +272,9 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .connection {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 10px;
   margin: 0;
-  padding: 6px 10px;
+  padding: 10px 15px;
   color: #5d5d5d;
   border: 1px solid rgba(0, 0, 0, .12);
   border-radius: 999px;
@@ -1723,6 +1729,11 @@ textarea::placeholder { color: #8c8c8c; }
   .sidebar-menu-item {
     width: auto;
     min-height: 34px;
+  }
+
+  .sidebar-footer {
+    padding: 8px 10px 10px;
+    border-top: 0;
   }
 
   .conversation-nav {

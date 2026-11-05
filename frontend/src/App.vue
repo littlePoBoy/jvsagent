@@ -88,6 +88,12 @@
                     </button>
                 </div>
             </nav>
+            <footer class="sidebar-footer">
+                <p class="connection" :class="{ active: !isStreaming }">
+                    <span></span>
+                    {{ isStreaming ? "Agent 处理中" : "服务已连接" }}
+                </p>
+            </footer>
         </aside>
 
         <div v-if="activeView === 'chat'" class="chat-panel">
@@ -96,10 +102,6 @@
                     <span class="model-mark">J</span>
                     <span>JVS Agent</span>
                 </div>
-                <p class="connection" :class="{ active: !isStreaming }">
-                    <span></span>
-                    {{ isStreaming ? "Agent 处理中" : "服务已连接" }}
-                </p>
             </header>
 
             <section ref="conversationEl" class="conversation" :aria-busy="isStreaming || isLoadingHistory">
