@@ -207,8 +207,16 @@ describe('历史会话导航', () => {
 })
 
 describe('巡检快照预览', () => {
-  it('双击快照打开大图，再次双击关闭', async () => {
+  it('工具过程下方展示快照，并支持双击预览', async () => {
     vi.mocked(streamChat).mockImplementation(async ({ onEvent }) => {
+      onEvent({
+        event: 'tool_start',
+        data: { tool_call_id: 'call-snapshot', tool_name: 'inspect_device_scene' },
+      })
+      onEvent({
+        event: 'tool_complete',
+        data: { tool_call_id: 'call-snapshot', content: '抓图完成' },
+      })
       onEvent({
         event: 'snapshot',
         data: {
@@ -239,6 +247,15 @@ describe('巡检快照预览', () => {
     await Promise.resolve()
     await nextTick()
 
+    const toolProcess = root.querySelector<HTMLElement>('details.tool-process')
+    const snapshotList = root.querySelector<HTMLElement>('.snapshot-list')
+    expect(toolProcess).not.toBeNull()
+    expect(snapshotList).not.toBeNull()
+    expect(
+      toolProcess!.compareDocumentPosition(snapshotList!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
     const snapshot = root.querySelector<HTMLImageElement>('.snapshot img')
     expect(snapshot).not.toBeNull()
     snapshot!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
@@ -253,6 +270,97 @@ describe('巡检快照预览', () => {
     await nextTick()
 
     expect(root.querySelector('.snapshot-preview-overlay')).toBeNull()
+    app.unmount()
+  })
+})
+
+describe('Agent 思考过程', () => {
+  it('默认折叠思考过程，仅显示思考效果', async () => {
+    vi.mocked(streamChat).mockImplementation(async ({ onEvent }) => {
+      onEvent({
+        event: 'reasoning',
+        data: { reasoning_content: '先确认设备状态' },
+      })
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: vi.fn(),
+    })
+    const app = createApp(App)
+    app.mount(root)
+    await nextTick()
+
+    const input = root.querySelector<HTMLTextAreaElement>('#chat-input')
+    const form = root.querySelector<HTMLFormElement>('.composer form')
+    input!.value = '检查设备状态'
+    input!.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    const reasoning = root.querySelector<HTMLDetailsElement>('details.reasoning')
+    expect(reasoning).not.toBeNull()
+    expect(reasoning?.open).toBe(false)
+    expect(reasoning?.querySelector('summary')?.classList.contains('typing')).toBe(true)
+    expect(reasoning?.querySelector('summary')?.textContent?.trim()).toBe('正在思考')
+    app.unmount()
+  })
+})
+
+describe('Agent 工具调用过程', () => {
+  it('默认收起工具过程，只显示加载状态', async () => {
+    let finishStream: (() => void) | undefined
+    vi.mocked(streamChat).mockImplementation(async ({ onEvent }) => {
+      onEvent({
+        event: 'tool_start',
+        data: { tool_call_id: 'call-device', tool_name: 'get_device_info' },
+      })
+      await new Promise<void>((resolve) => {
+        finishStream = resolve
+      })
+      onEvent({
+        event: 'tool_complete',
+        data: { tool_call_id: 'call-device', content: '设备状态正常' },
+      })
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: vi.fn(),
+    })
+    const app = createApp(App)
+    app.mount(root)
+    await nextTick()
+
+    const input = root.querySelector<HTMLTextAreaElement>('#chat-input')
+    const form = root.querySelector<HTMLFormElement>('.composer form')
+    input!.value = '查看设备信息'
+    input!.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    const tools = root.querySelector<HTMLDetailsElement>('details.tool-process')
+    expect(tools).not.toBeNull()
+    expect(tools?.open).toBe(false)
+    expect(tools?.querySelector('summary')?.textContent?.trim()).toBe('加载工具中')
+    expect(tools?.querySelector('.tool-list')).not.toBeNull()
+
+    finishStream?.()
+    await Promise.resolve()
+    await nextTick()
+
+    expect(tools?.open).toBe(false)
+    expect(tools?.querySelector('summary')?.textContent?.trim()).toBe('加载工具完成')
     app.unmount()
   })
 })

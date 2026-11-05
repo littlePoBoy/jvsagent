@@ -743,6 +743,22 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   font-size: 12px;
 }
 
+.tool-process {
+  margin: 14px 0;
+  color: #6d6d6d;
+  font-size: 13px;
+}
+
+.tool-process summary {
+  width: fit-content;
+  cursor: pointer;
+  color: #525252;
+}
+
+.tool-process .tool-list {
+  margin: 8px 0 0;
+}
+
 .tool-list {
   margin: 14px 0;
   padding: 0;

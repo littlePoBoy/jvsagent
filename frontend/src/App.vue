@@ -180,11 +180,32 @@
                         {{ message.content }}
                     </p>
                     <template v-else>
-                        <details v-if="message.reasoningContent" class="reasoning" open>
-                            <summary>思考过程</summary>
+                        <details v-if="message.reasoningContent" class="reasoning">
+                            <summary :class="{ typing: message.status === 'streaming' }">
+                                {{ message.status === "streaming" ? "正在思考" : "查看思考过程" }}
+                            </summary>
                             <div class="reasoning-content">
                                 {{ message.reasoningContent }}
                             </div>
+                        </details>
+                        <div v-if="message.videos?.length" class="video-list" aria-label="视频播放">
+                            <VideoPlayer v-for="video in message.videos" :key="video.toolCallId" :video="video"/>
+                        </div>
+                        <details v-if="message.tools?.length" class="tool-process">
+                            <summary>
+                                {{ isToolLoading(message) ? "加载工具中" : "加载工具完成" }}
+                            </summary>
+                            <ul class="tool-list" aria-label="工具调用状态">
+                                <li v-for="tool in message.tools" :key="tool.id" :class="tool.status">
+                                    <span class="tool-status"></span>
+                                    <span>{{ toolLabel(tool.name) }}</span>
+                                    <small>{{ statusLabel(tool.status)}}
+                                        <template v-if="tool.detail">
+                                            · {{ tool.detail }}
+                                        </template>
+                                    </small>
+                                </li>
+                            </ul>
                         </details>
                         <div v-if="message.images?.length" class="snapshot-list" aria-label="巡检快照">
                             <figure v-for="snapshot in message.images" :key="snapshot.toolCallId" class="snapshot">
@@ -200,20 +221,6 @@
                                 </figcaption>
                             </figure>
                         </div>
-                        <div v-if="message.videos?.length" class="video-list" aria-label="视频播放">
-                            <VideoPlayer v-for="video in message.videos" :key="video.toolCallId" :video="video"/>
-                        </div>
-                        <ul v-if="message.tools?.length" class="tool-list" aria-label="工具调用状态">
-                            <li v-for="tool in message.tools" :key="tool.id" :class="tool.status">
-                                <span class="tool-status"></span>
-                                <span>{{ toolLabel(tool.name) }}</span>
-                                <small>{{ statusLabel(tool.status)}}
-                                    <template v-if="tool.detail">
-                                        · {{ tool.detail }}
-                                    </template>
-                                </small>
-                            </li>
-                        </ul>
                         <section
                             v-if="message.approval?.status === 'pending'"
                             class="approval-card"
@@ -480,6 +487,12 @@ function readSnapshotImage(
         deviceSn: String(data.device_sn ?? ""),
         toolCallId,
     };
+}
+
+function isToolLoading(message: ChatMessage) {
+    return message.tools?.some(
+        (tool) => tool.status === "running" || tool.status === "waiting_approval",
+    ) ?? false;
 }
 
 function statusLabel(status: ToolCall["status"]) {
