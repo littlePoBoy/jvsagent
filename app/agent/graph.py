@@ -232,6 +232,7 @@ def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYST
 
     tool_node = ToolNode(
         tools,
+        handle_tool_errors=True,
         wrap_tool_call=trace_sensitive_tool_call,
         awrap_tool_call=trace_sensitive_tool_call_async,
     )
