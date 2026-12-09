@@ -12,7 +12,7 @@ export function createOfflineAlertStream(
     return () => {}
   }
 
-  const source = new EventSource(`${apiBaseUrl}/api/v1/messages/events`)
+  const source = new EventSource(`${apiBaseUrl}/api/v1/messages/events`, { withCredentials: true })
   const seenAlertIds = new Set<string>()
 
   const handleAlert = (event: MessageEvent<string>) => {

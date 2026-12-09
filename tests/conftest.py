@@ -6,6 +6,9 @@ import pytest
 os.environ["PHOENIX_ENABLED"] = "false"
 # 测试使用临时 SQLite，不连接 .env 中配置的生产 PostgreSQL。
 os.environ["POSTGRES_DSN"] = ""
+# 测试默认关闭访问密码，鉴权相关用例自行开启。
+os.environ["ACCESS_PASSWORD"] = ""
+os.environ["SESSION_SECRET"] = ""
 
 
 @pytest.fixture

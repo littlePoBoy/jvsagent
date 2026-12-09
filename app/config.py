@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     # 会话管理
     max_context_turns: int = 20
 
+    # 访问密码 / 登录会话（access_password 为空时关闭登录校验）
+    access_password: str = ""
+    session_secret: str = ""
+    session_ttl_seconds: int = Field(default=604800, ge=60)
+    session_cookie_secure: bool = False
+    login_max_attempts: int = Field(default=10, ge=1)
+    login_window_seconds: int = Field(default=300, ge=1)
+
     # PostgreSQL（生产）；为空时回退到 SQLite（测试/本地调试）
     postgres_dsn: str = ""
 

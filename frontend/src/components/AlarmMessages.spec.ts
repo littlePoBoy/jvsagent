@@ -56,7 +56,7 @@ describe('报警消息页面', () => {
     await Promise.resolve()
     await nextTick()
 
-    expect(root.textContent).toContain('报警消息')
+    expect(root.textContent).toContain('消息列表')
     expect(root.textContent).toContain('大厅摄像头')
     expect(root.querySelector('.alarms-content')?.firstElementChild).toBe(
       root.querySelector('.alarm-summary-section'),

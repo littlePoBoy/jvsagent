@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiFetch'
 import type { AlarmMessageListResponse } from '../types'
 
 const DEFAULT_PAGE_SIZE = 20
@@ -15,7 +16,7 @@ export async function fetchAlarmMessages(
   if (alarmType) {
     query.set('alarm_type', alarmType)
   }
-  const response = await fetch(`${apiBaseUrl}/api/v1/messages?${query.toString()}`)
+  const response = await apiFetch(`${apiBaseUrl}/api/v1/messages?${query.toString()}`)
   if (!response.ok) {
     throw new Error(`请求失败（${response.status}）`)
   }

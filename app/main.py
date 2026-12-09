@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.messages import router as messages_router
 from app.api.routes import router
 from app.api.scheduled_tasks import router as scheduled_tasks_router
+from app.auth import AuthMiddleware, router as auth_router
 from app.config import settings
 from app.logging import setup_logging
 from app.observability.middleware import TraceContextMiddleware
@@ -39,10 +40,11 @@ app = FastAPI(
 )
 
 app.add_middleware(TraceContextMiddleware)
+app.add_middleware(AuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "traceparent", "X-Run-ID"],
     expose_headers=["X-Run-ID", "X-Trace-ID"],
@@ -51,6 +53,7 @@ app.add_middleware(
 app.include_router(router, prefix="/api/v1")
 app.include_router(messages_router, prefix="/api/v1")
 app.include_router(scheduled_tasks_router, prefix="/api/v1")
+app.include_router(auth_router, prefix="/api/v1")
 
 logger.info("应用启动 log_level=%s", settings.log_level)
 

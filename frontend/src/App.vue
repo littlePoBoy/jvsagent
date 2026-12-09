@@ -93,6 +93,9 @@
                     <span></span>
                     {{ isStreaming ? "Agent 处理中" : "服务已连接" }}
                 </p>
+                <button type="button" class="logout-button" @click="handleLogout">
+                    退出登录
+                </button>
             </footer>
         </aside>
 
@@ -353,6 +356,7 @@ import {
     streamChat,
     submitApprovalDecision as requestApprovalDecision,
 } from "./composables/useChatStream";
+import { logout as requestLogout } from "./composables/useAuth";
 import {
     fetchConversationHistory,
     fetchConversations,
@@ -379,6 +383,8 @@ import { readVideoPlayer } from "./utils/videoPlayer";
 import { renderMarkdown } from "./utils/renderMarkdown";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+
+const emit = defineEmits<{ logout: [] }>();
 
 const activeView = ref<"chat" | "tasks" | "alarms">("chat");
 const input = ref("");
@@ -412,6 +418,14 @@ function showScheduledTasks() {
 
 function showAlarmMessages() {
     activeView.value = "alarms";
+}
+
+async function handleLogout() {
+    try {
+        await requestLogout();
+    } finally {
+        emit("logout");
+    }
 }
 
 function dismissOfflineAlert() {

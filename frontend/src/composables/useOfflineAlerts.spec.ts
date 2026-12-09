@@ -53,6 +53,10 @@ describe('设备离线 SSE', () => {
     const stream = source.mock.results[0].value as FakeEventSource
 
     expect(stream.url).toBe('http://localhost:8000/api/v1/messages/events')
+    expect(source).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/messages/events',
+      { withCredentials: true },
+    )
     stream.emit(message)
     stream.emit(message)
     stream.emit(

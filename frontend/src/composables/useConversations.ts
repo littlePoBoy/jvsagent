@@ -1,7 +1,8 @@
+import { apiFetch } from '../utils/apiFetch'
 import type { ConversationHistory, ConversationSummary } from '../types'
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url)
+  const response = await apiFetch(url)
   if (!response.ok) {
     throw new Error(`请求失败（${response.status}）`)
   }

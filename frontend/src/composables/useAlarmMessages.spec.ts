@@ -29,6 +29,7 @@ describe('报警消息接口', () => {
     ).resolves.toEqual(response)
     expect(fetchMock).toHaveBeenCalledWith(
       'http://localhost:8000/api/v1/messages?page=1&page_size=20&alarm_type=motion+%26+noise',
+      expect.objectContaining({ credentials: 'include' }),
     )
   })
 })

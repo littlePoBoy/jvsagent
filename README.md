@@ -99,6 +99,8 @@ nano .env   # 或用你喜欢的编辑器
 | `EMBEDDING_CONCURRENCY` | 否 | 文档向量化并发数 | `8` |
 | `EMBEDDING_DIMENSIONS` | RAG 使用时 | 向量维度，需匹配 Milvus collection | `1024` |
 | `POSTGRES_DSN` | 是（持久化） | PostgreSQL 连接串；Docker 容器内主机名用 `postgres` | `postgresql://jvs-agent:your-password@postgres:5432/jvs-agent` |
+| `ACCESS_PASSWORD` | 是（公网部署） | 进入页面前需要输入的访问密码；留空则关闭登录校验 | 随机强密码 |
+| `SESSION_SECRET` | 建议 | 登录 Cookie 的签名密钥；留空时由 `ACCESS_PASSWORD` 派生 | 随机长字符串 |
 | `LOG_LEVEL` | 否 | 日志级别 | `DEBUG`、`INFO`、`WARNING`、`ERROR` |
 <!-- /AUTO-GENERATED -->
 
@@ -107,6 +109,8 @@ nano .env   # 或用你喜欢的编辑器
 > 程序启动时会自动读取它。这个文件不会被 git 上传，所以密钥是安全的。
 
 > **Docker 网络提示：** 容器内的 `localhost` 指向容器本身。Docker 部署时请将 `MILVUS_URI`、`DEVICE_API_BASE_URL` 等地址配置为实际可达的服务地址；`.env.example` 中的 `localhost` 仅适用于本地开发。
+
+> **访问密码：** 设置 `ACCESS_PASSWORD` 后，前端登录页和业务 API 都需要先登录；`/health` 与慧视云回调 `/api/v1/messages/callback` 保持公开，供平台和健康检查使用。修改密码后执行 `docker compose up -d --force-recreate` 生效。公网部署请配合 HTTPS，并设置 `SESSION_COOKIE_SECURE=true`。
 
 ### 5. 启动服务
 

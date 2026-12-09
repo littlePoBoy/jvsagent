@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiFetch'
 import type {
   ScheduleDraft,
   ScheduledTask,
@@ -6,7 +7,7 @@ import type {
 } from '../types'
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init)
+  const response = await apiFetch(url, init)
   if (!response.ok) {
     throw new Error(`请求失败（${response.status}）`)
   }

@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiFetch'
 import type { StreamEvent, TraceContext } from '../types'
 
 interface ParsedFrames {
@@ -134,7 +135,7 @@ async function responseError(response: Response): Promise<Error> {
 }
 
 export async function streamChat(options: StreamChatOptions): Promise<void> {
-  const response = await fetch(`${options.apiBaseUrl}/api/v1/chat/stream`, {
+  const response = await apiFetch(`${options.apiBaseUrl}/api/v1/chat/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -154,7 +155,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
 export async function submitApprovalDecision(
   options: ApprovalDecisionOptions,
 ): Promise<void> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${options.apiBaseUrl}/api/v1/approvals/${encodeURIComponent(options.approvalId)}/decision`,
     {
       method: 'POST',

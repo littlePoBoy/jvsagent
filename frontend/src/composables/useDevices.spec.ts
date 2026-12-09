@@ -22,6 +22,7 @@ describe('设备列表接口', () => {
     await expect(fetchDevices('http://localhost:8000')).resolves.toEqual(devices)
     expect(fetch).toHaveBeenCalledWith(
       'http://localhost:8000/api/v1/devices?page_size=500',
+      expect.objectContaining({ credentials: 'include' }),
     )
   })
 
