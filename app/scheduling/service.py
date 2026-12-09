@@ -122,7 +122,7 @@ class ScheduledTaskService:
         )
 
 
-scheduled_task_repository = ScheduledTaskRepository(settings.scheduled_tasks_db_path)
+scheduled_task_repository = ScheduledTaskRepository(dsn=settings.postgres_dsn)
 scheduled_task_scheduler = ScheduledTaskScheduler(scheduled_task_repository)
 task_service = ScheduledTaskService(
     scheduled_task_repository,

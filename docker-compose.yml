@@ -15,9 +15,6 @@ services:
       PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006
     ports:
       - "${JVS_AGENT_PORT:-8080}:8080"
-    volumes:
-      # 3C 迁移到 PostgreSQL 完成前，SQLite 数据仍需持久化
-      - jvs-agent-data:/app/data
     networks:
       - default
       - phoenix-net
@@ -26,9 +23,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-volumes:
-  jvs-agent-data:
 
 networks:
   phoenix-net:

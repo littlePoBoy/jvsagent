@@ -8,7 +8,7 @@
 
 ## 1. 背景与目标
 
-JVS Agent 当前已经具备 FastAPI、LangGraph、工具调用、RAG、SSE、人工审批、定时任务和 SQLite 会话存储，但缺少统一的 Agent 运行追踪和质量评估能力。
+JVS Agent 当前已经具备 FastAPI、LangGraph、工具调用、RAG、SSE、人工审批、定时任务和 PostgreSQL 会话存储，但缺少统一的 Agent 运行追踪和质量评估能力。
 
 本设计将可观测性拆分为两层：
 

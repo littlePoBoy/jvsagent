@@ -98,6 +98,7 @@ nano .env   # 或用你喜欢的编辑器
 | `EMBEDDING_BASE_URL` | RAG 使用时 | Embedding API 地址 | `https://ark.cn-beijing.volces.com/api/v3` |
 | `EMBEDDING_CONCURRENCY` | 否 | 文档向量化并发数 | `8` |
 | `EMBEDDING_DIMENSIONS` | RAG 使用时 | 向量维度，需匹配 Milvus collection | `1024` |
+| `POSTGRES_DSN` | 是（持久化） | PostgreSQL 连接串；Docker 容器内主机名用 `postgres` | `postgresql://jvs-agent:your-password@postgres:5432/jvs-agent` |
 | `LOG_LEVEL` | 否 | 日志级别 | `DEBUG`、`INFO`、`WARNING`、`ERROR` |
 <!-- /AUTO-GENERATED -->
 
@@ -459,7 +460,7 @@ GET /api/v1/conversations/{conversation_id}/history
 - [x] 播放视频 tool
 - [x] 创建定时任务，每日简报，报警监控等
 - [x] 历史会话可折叠
-- [x] 会话记录存入 SQLite
+- [x] 会话记录存入 PostgreSQL
 - [x] **可观测性与调用链**：可视化展示 Agent 调用链、每次工具调用、模型 token/费用、耗时、重试次数和失败原因；为每次运行提供 `run_id/trace_id` 并支持查询。
 - [x] **报警接入与联动**：接收报警消息（Webhook、消息队列或平台推送），完成去重、规则匹配、通知、任务触发和人工确认；联动执行只读查询或高风险操作必须可审计。
 

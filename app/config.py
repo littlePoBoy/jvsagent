@@ -35,7 +35,10 @@ class Settings(BaseSettings):
     # 会话管理
     max_context_turns: int = 20
 
-    # SQLite
+    # PostgreSQL（生产）；为空时回退到 SQLite（测试/本地调试）
+    postgres_dsn: str = ""
+
+    # SQLite（仅测试或本地调试使用）
     scheduled_tasks_db_path: str = "data/scheduled-tasks.db"
     messages_db_path: str = "data/messages.db"
     conversations_db_path: str = "data/conversations.db"

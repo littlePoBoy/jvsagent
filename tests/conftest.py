@@ -4,6 +4,8 @@ import pytest
 
 # 测试进程永远不连接真实 Phoenix；需要检查 Span 的测试显式安装 InMemorySpanExporter。
 os.environ["PHOENIX_ENABLED"] = "false"
+# 测试使用临时 SQLite，不连接 .env 中配置的生产 PostgreSQL。
+os.environ["POSTGRES_DSN"] = ""
 
 
 @pytest.fixture

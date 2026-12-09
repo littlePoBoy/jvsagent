@@ -1,20 +1,19 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.config import settings
+from app.db import Database
 
 """会话上下文管理。
 
-使用 SQLite 持久化会话和消息，进程重启后仍可读取历史记录。
+使用 PostgreSQL 持久化会话和消息，进程重启后仍可读取历史记录。
+测试可通过 database_path 显式使用临时 SQLite 文件。
 """
 
 
@@ -29,21 +28,38 @@ class Conversation:
 
 
 class ConversationStore:
-    """会话存储（SQLite 实现）。"""
+    """会话存储（PostgreSQL；测试可传 SQLite 路径）。"""
 
-    def __init__(self, database_path: str | Path | None = None):
-        self.database_path = Path(
-            database_path if database_path is not None else settings.conversations_db_path
-        )
+    def __init__(
+        self,
+        database_path: str | Path | None = None,
+        *,
+        dsn: str | None = None,
+    ):
+        default_dsn = settings.postgres_dsn if database_path is None else ""
+        self._dsn = (dsn if dsn is not None else default_dsn).strip()
+        self.database_path: Path | None
+        if self._dsn:
+            self.database_path = None
+        else:
+            self.database_path = Path(database_path or settings.conversations_db_path)
         self._conversations: dict[str, Conversation] = {}
         self.initialize()
 
     def initialize(self) -> None:
         """初始化会话数据库。"""
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connection() as connection:
-            connection.executescript(
-                """
+        if self._dsn:
+            self.database_path = None
+            self.db = Database(dsn=self._dsn)
+        else:
+            self.database_path = Path(self.database_path or settings.conversations_db_path)
+            self.db = Database(sqlite_path=self.database_path)
+        with self.db.connection() as connection:
+            self.db.execute_script(connection, self._schema())
+
+    def _schema(self) -> str:
+        if self.db.is_postgres:
+            return """
                 CREATE TABLE IF NOT EXISTS conversations (
                     id TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL,
@@ -51,7 +67,7 @@ class ConversationStore:
                 );
 
                 CREATE TABLE IF NOT EXISTS conversation_messages (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                     conversation_id TEXT NOT NULL,
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
@@ -62,19 +78,40 @@ class ConversationStore:
 
                 CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation_id
                 ON conversation_messages(conversation_id, id);
-                """
-            )
+            """
+        return """
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                device_context TEXT NOT NULL DEFAULT '{}'
+            );
+
+            CREATE TABLE IF NOT EXISTS conversation_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                FOREIGN KEY(conversation_id)
+                    REFERENCES conversations(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation_id
+            ON conversation_messages(conversation_id, id);
+        """
 
     def create(self) -> Conversation:
         """创建新会话。"""
         conv_id = str(uuid.uuid4())
         conv = Conversation(conv_id)
-        with self._connection() as connection:
+        with self.db.connection() as connection:
             connection.execute(
-                """
-                INSERT INTO conversations (id, created_at, device_context)
-                VALUES (?, ?, ?)
-                """,
+                self.db.sql(
+                    """
+                    INSERT INTO conversations (id, created_at, device_context)
+                    VALUES (?, ?, ?)
+                    """
+                ),
                 (conv.id, conv.created_at, json.dumps(conv.device_context)),
             )
         self._conversations[conv_id] = conv
@@ -86,20 +123,23 @@ class ConversationStore:
         if cached is not None:
             return cached
 
-        with self._connection() as connection:
+        with self.db.connection() as connection:
             conversation_row = connection.execute(
-                "SELECT * FROM conversations WHERE id = ?", (conversation_id,)
+                self.db.sql("SELECT * FROM conversations WHERE id = ?"),
+                (conversation_id,),
             ).fetchone()
             if conversation_row is None:
                 return None
 
             message_rows = connection.execute(
-                """
-                SELECT role, content, timestamp
-                FROM conversation_messages
-                WHERE conversation_id = ?
-                ORDER BY id
-                """,
+                self.db.sql(
+                    """
+                    SELECT role, content, timestamp
+                    FROM conversation_messages
+                    WHERE conversation_id = ?
+                    ORDER BY id
+                    """
+                ),
                 (conversation_id,),
             ).fetchall()
 
@@ -123,21 +163,31 @@ class ConversationStore:
         conv = self.get(conversation_id)
         if conv:
             timestamp = datetime.now().isoformat()
-            with self._connection() as connection:
-                connection.execute(
-                    """
+            if self.db.is_postgres:
+                insert_conversation = """
+                    INSERT INTO conversations (id, created_at, device_context)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT (id) DO NOTHING
+                """
+            else:
+                insert_conversation = """
                     INSERT OR IGNORE INTO conversations
                         (id, created_at, device_context)
                     VALUES (?, ?, ?)
-                    """,
+                """
+            with self.db.connection() as connection:
+                connection.execute(
+                    self.db.sql(insert_conversation),
                     (conv.id, conv.created_at, json.dumps(conv.device_context)),
                 )
                 connection.execute(
-                    """
-                    INSERT INTO conversation_messages
-                        (conversation_id, role, content, timestamp)
-                    VALUES (?, ?, ?, ?)
-                    """,
+                    self.db.sql(
+                        """
+                        INSERT INTO conversation_messages
+                            (conversation_id, role, content, timestamp)
+                        VALUES (?, ?, ?, ?)
+                        """
+                    ),
                     (conversation_id, role, content, timestamp),
                 )
             conv.messages.append(
@@ -173,9 +223,14 @@ class ConversationStore:
 
     def list_conversations(self) -> list[dict[str, str]]:
         """按创建时间倒序返回会话摘要。"""
-        with self._connection() as connection:
+        order_by = (
+            "conversations.created_at DESC"
+            if self.db.is_postgres
+            else "conversations.created_at DESC, conversations.rowid DESC"
+        )
+        with self.db.connection() as connection:
             rows = connection.execute(
-                """
+                f"""
                 SELECT
                     conversations.id,
                     conversations.created_at,
@@ -191,7 +246,7 @@ class ConversationStore:
                         '新会话'
                     ) AS title
                 FROM conversations
-                ORDER BY conversations.created_at DESC, conversations.rowid DESC
+                ORDER BY {order_by}
                 """
             ).fetchall()
         return [
@@ -202,20 +257,6 @@ class ConversationStore:
             }
             for row in rows
         ]
-
-    @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.database_path)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        try:
-            yield connection
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
 
 
 # 全局会话存储实例

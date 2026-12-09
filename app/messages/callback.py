@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import settings
+from app.db import Database
 
 
 def _canonical_json(value: Any) -> str:
@@ -32,22 +32,36 @@ def _extract_field(message_data: dict[str, Any], key: str) -> str:
 
 
 class MessageStore:
-    """慧视云消息回调的 SQLite 存储。"""
+    """慧视云消息回调存储（PostgreSQL；测试可传 SQLite 路径）。"""
 
-    def __init__(self, database_path: str | Path | None = None):
-        self.database_path = Path(
-            database_path if database_path is not None else settings.messages_db_path
-        )
+    def __init__(
+        self,
+        database_path: str | Path | None = None,
+        *,
+        dsn: str | None = None,
+    ):
+        default_dsn = settings.postgres_dsn if database_path is None else ""
+        self._dsn = (dsn if dsn is not None else default_dsn).strip()
+        self.database_path: Path | None
+        if self._dsn:
+            self.database_path = None
+        else:
+            self.database_path = Path(database_path or settings.messages_db_path)
         self.initialize()
 
     def initialize(self) -> None:
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connection() as connection:
+        if self._dsn:
+            self.database_path = None
+            self.db = Database(dsn=self._dsn)
+        else:
+            self.database_path = Path(self.database_path or settings.messages_db_path)
+            self.db = Database(sqlite_path=self.database_path)
+        with self.db.connection() as connection:
             self._ensure_schema(connection)
 
-    @staticmethod
-    def _ensure_schema(connection: sqlite3.Connection) -> None:
-        connection.executescript(
+    def _ensure_schema(self, connection: Any) -> None:
+        self.db.execute_script(
+            connection,
             """
             CREATE TABLE IF NOT EXISTS device_messages (
                 id TEXT PRIMARY KEY,
@@ -75,8 +89,16 @@ class MessageStore:
 
             CREATE INDEX IF NOT EXISTS idx_device_messages_alarm_type
             ON device_messages(alarm_type, received_at DESC);
-            """
+            """,
         )
+
+    @contextmanager
+    def _connection(self) -> Iterator[Any]:
+        with self.db.connection() as connection:
+            # SQLite 文件可能被外部删除，操作前确保表结构存在。
+            if not self.db.is_postgres:
+                self._ensure_schema(connection)
+            yield connection
 
     def save(self, payload: dict[str, Any]) -> dict[str, Any] | None:
         """保存一条消息，并返回标准化后的消息记录。"""
@@ -102,13 +124,15 @@ class MessageStore:
         )
         with self._connection() as connection:
             cursor = connection.execute(
-                """
-                INSERT INTO device_messages (
-                    id, event_id, message_type, alarm_time,
-                    device_sn, device_name, channel_id, alarm_type,
-                    alarm_status, message_data, raw_payload, received_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+                self.db.sql(
+                    """
+                    INSERT INTO device_messages (
+                        id, event_id, message_type, alarm_time,
+                        device_sn, device_name, channel_id, alarm_type,
+                        alarm_status, message_data, raw_payload, received_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """
+                ),
                 values,
             )
             if cursor.rowcount != 1:
@@ -144,15 +168,17 @@ class MessageStore:
         params.extend([page_size, (page - 1) * page_size])
         with self._connection() as connection:
             rows = connection.execute(
-                f"""
-                SELECT id, event_id, message_type, alarm_time, device_sn,
-                       device_name, channel_id, alarm_type, alarm_status,
-                       message_data, received_at
-                FROM device_messages
-                {where}
-                ORDER BY received_at DESC, id DESC
-                LIMIT ? OFFSET ?
-                """,
+                self.db.sql(
+                    f"""
+                    SELECT id, event_id, message_type, alarm_time, device_sn,
+                           device_name, channel_id, alarm_type, alarm_status,
+                           message_data, received_at
+                    FROM device_messages
+                    {where}
+                    ORDER BY received_at DESC, id DESC
+                    LIMIT ? OFFSET ?
+                    """
+                ),
                 params,
             ).fetchall()
 
@@ -189,7 +215,7 @@ class MessageStore:
 
         with self._connection() as connection:
             row = connection.execute(
-                f"SELECT COUNT(*) AS count FROM device_messages {where}",
+                self.db.sql(f"SELECT COUNT(*) AS count FROM device_messages {where}"),
                 params,
             ).fetchone()
         return int(row["count"]) if row else 0
@@ -235,20 +261,6 @@ class MessageStore:
             {"alarm_type": str(row["alarm_type"]), "count": int(row["count"])}
             for row in rows
         ]
-
-    @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.database_path)
-        connection.row_factory = sqlite3.Row
-        self._ensure_schema(connection)
-        try:
-            yield connection
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
 
 
 message_store = MessageStore()
