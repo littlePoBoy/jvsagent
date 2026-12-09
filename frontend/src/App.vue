@@ -374,6 +374,7 @@ import type {
     StreamEvent,
     ToolCall,
 } from "./types";
+import { createMessageId } from "./utils/messageId";
 import { readVideoPlayer } from "./utils/videoPlayer";
 import { renderMarkdown } from "./utils/renderMarkdown";
 
@@ -627,7 +628,7 @@ async function selectConversation(selectedConversationId: string) {
         );
         conversationId.value = history.conversation_id;
         messages.value = history.messages.map((message) => ({
-            id: crypto.randomUUID(),
+            id: createMessageId(),
             role: message.role,
             content: message.content,
             status: "complete",
@@ -664,12 +665,12 @@ async function sendMessage(submittedMessage: string) {
     error.value = "";
     input.value = "";
     messages.value.push({
-        id: crypto.randomUUID(),
+        id: createMessageId(),
         role: "user",
         content: displayMessage || message,
     });
     const assistantMessage = reactive<ChatMessage>({
-        id: crypto.randomUUID(),
+        id: createMessageId(),
         role: "assistant",
         content: "",
         tools: [],
