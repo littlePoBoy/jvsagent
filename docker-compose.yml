@@ -1,0 +1,36 @@
+name: jvs-agent
+
+services:
+  jvs-agent:
+    build:
+      context: .
+    image: jvs-agent:latest
+    container_name: jvs-agent
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Shanghai
+      # 复用宿主机现有 Phoenix 所在网络，容器内直接通过服务名访问
+      PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006
+    ports:
+      - "${JVS_AGENT_PORT:-8080}:8080"
+    volumes:
+      # 3C 迁移到 PostgreSQL 完成前，SQLite 数据仍需持久化
+      - jvs-agent-data:/app/data
+    networks:
+      - default
+      - phoenix-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  jvs-agent-data:
+
+networks:
+  phoenix-net:
+    external: true
+    name: ${PHOENIX_DOCKER_NETWORK:-vibestore_default}
