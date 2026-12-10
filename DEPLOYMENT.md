@@ -207,9 +207,10 @@ sudo ufw enable
 ```bash
 cd /opt/jvs/jvsagent
 
-# 1. 恢复部署前的代码（compose 配置）
+# 1. 恢复部署前的代码（compose 配置），并同步部署版本记录
 PREV_SHA="$(cat .deploy-state/previous-sha)"
 git reset --hard "$PREV_SHA"
+echo "$PREV_SHA" > .deploy-state/current-sha
 
 # 2. 恢复部署前的镜像并重启
 docker tag jvs-agent:rollback jvs-agent:latest
@@ -220,7 +221,7 @@ docker compose up -d --no-build --remove-orphans
 
 - 回滚只恢复应用镜像和代码，不会回滚 `.env` 配置。
 - 只保留 1 个回滚镜像：`jvs-agent:rollback` 始终指向“上一次部署前”的版本，更早的备份不再保留。
-- 部署失败时 `current-sha` 会恢复为部署前版本，保证下次备份的版本信息正确。
+- 自动回滚和手动回滚都会同步更新 `current-sha`，保证下次部署以实际运行版本为基准。
 - 首次部署失败时会移除坏镜像的 `latest` 标签，避免下次部署把它当作备份。
 - 每次部署/回滚后会清理悬空镜像，避免失败版本占满磁盘。
 
