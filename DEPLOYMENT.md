@@ -192,26 +192,33 @@ sudo ufw enable
 
 - `jvs-agent:rollback`：最近一次部署前的镜像，回滚用
 - `jvs-agent:backup-<时间戳>-<sha>`：带版本信息的备份，保留最近 3 个
+- `.deploy-state/previous-sha`：部署前代码 commit，用于同步恢复 compose 配置
 
-健康检查失败时会自动回滚：把 `latest` 指回备份镜像并重启容器，**不重新构建**，所以回滚很快。
+健康检查或构建失败时会自动回滚：
+
+1. `git reset --hard` 回部署前 commit，确保使用旧版本的 `docker-compose.yml`
+2. 把 `latest` 指回备份镜像
+3. `docker compose up -d --no-build` 用旧镜像重启，**不重新构建**
+
+首次部署没有旧镜像时，失败会执行 `docker compose down` 清理坏容器，避免线上继续运行失败版本。
 
 紧急情况下也可以在服务器手动回滚：
 
 ```bash
 cd /opt/jvs/jvsagent
+
+# 1. 恢复部署前的代码（compose 配置）
+PREV_SHA="$(cat .deploy-state/previous-sha)"
+git reset --hard "$PREV_SHA"
+
+# 2. 恢复部署前的镜像并重启
 docker tag jvs-agent:rollback jvs-agent:latest
 docker compose up -d --no-build --remove-orphans
 ```
 
 说明：
 
-- 回滚只恢复应用镜像，不会回滚 `.env` 配置。
-- 服务器上的代码目录回滚后会停在失败版本的 commit，下次部署会自动 reset 到目标 commit，不需要手动切分支。
-- 如果连续部署多次，`jvs-agent:rollback` 始终指向“上一次部署前”的版本；更早的版本在 `jvs-agent:backup-*` 标签里（保留 3 个）。
+- 回滚只恢复应用镜像和代码，不会回滚 `.env` 配置。
+- 连续部署多次时，`jvs-agent:rollback` 始终指向“上一次部署前”的版本；更早的版本在 `jvs-agent:backup-*` 标签里（保留 3 个）。
+- 每次回滚后会清理悬空镜像，避免失败版本占满磁盘。
 
-## 八、常见问题
-
-- **构建卡在拉取基础镜像**：服务器访问 Docker Hub 不稳定时，给 Docker 配置镜像加速器。
-- **AI 审查提示缺少配置**：检查 `review` 环境下 `CLAUDE_CODE_API_KEY`、`CLAUDE_BASE_URL`、`CLAUDE_MODEL` 三项是否都存在；fork PR 跳过属于预期行为。
-- **健康检查失败**：先看 `docker compose logs --tail=200`；常见原因是 `.env` 中 `POSTGRES_DSN` / `MILVUS_URI` 在容器内不可达。
-- **部署成功但页面打不开**：确认反向代理指向 `127.0.0.1:8080`，以及 `JVS_AGENT_PORT` 与健康检查端口一致。

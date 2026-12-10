@@ -47,6 +47,7 @@ jobs:
 
             # 与 docker-compose.yml 中的 image 保持一致。
             IMAGE="jvs-agent:latest"
+            mkdir -p .deploy-state
 
             # 部署前备份当前镜像：回滚时直接复用，无需重新构建。
             PREV_SHA="$(git rev-parse HEAD)"
@@ -56,7 +57,8 @@ jobs:
               PREV_TAG="jvs-agent:backup-$(date +%s)-$(git rev-parse --short HEAD)"
               docker tag "$PREV_IMAGE_ID" "$PREV_TAG"
               docker tag "$PREV_IMAGE_ID" jvs-agent:rollback
-              echo "==> 已备份当前镜像: ${PREV_TAG} (${PREV_IMAGE_ID})"
+              echo "$PREV_SHA" > .deploy-state/previous-sha
+              echo "==> 已备份当前镜像: ${PREV_TAG} (${PREV_IMAGE_ID})，commit ${PREV_SHA}"
             else
               echo "==> 首次部署，没有可备份的旧镜像"
             fi
@@ -72,15 +74,22 @@ jobs:
               git fetch --prune origin master
               git reset --hard origin/master
             fi
-            echo "==> 部署 commit: $(git rev-parse HEAD)"
+            CURRENT_SHA="$(git rev-parse HEAD)"
+            echo "$CURRENT_SHA" > .deploy-state/current-sha
+            echo "==> 部署 commit: ${CURRENT_SHA}"
 
             rollback() {
               echo "==> 回滚到部署前版本: commit ${PREV_SHA}" >&2
+              # 先恢复代码，确保用旧版本的 compose 配置启动旧镜像。
+              git reset --hard "$PREV_SHA" >&2 || true
               if [ -n "$PREV_IMAGE_ID" ]; then
                 docker tag "$PREV_IMAGE_ID" "$IMAGE"
                 docker compose up -d --no-build --remove-orphans >&2 || true
+              else
+                # 首次部署没有旧镜像，清理失败的新容器，避免线上继续运行坏版本。
+                docker compose down --remove-orphans >&2 || true
               fi
-              git reset --hard "$PREV_SHA" >&2 || true
+              docker image prune -f >&2 || true
               docker compose ps >&2 || true
             }
 
@@ -107,9 +116,10 @@ jobs:
 
             if [ "$healthy" = "true" ]; then
               echo "部署成功"
-              # 只保留最近 3 个备份标签，避免镜像无限增长。
+              # 只保留最近 3 个备份标签，并清理因此产生的悬空镜像。
               docker images --format '{{.Repository}}:{{.Tag}}' --filter 'reference=jvs-agent:backup-*' \
                 | sort -r | tail -n +4 | xargs -r docker rmi >/dev/null 2>&1 || true
+              docker image prune -f >/dev/null 2>&1 || true
               exit 0
             fi
 
