@@ -148,7 +148,7 @@ curl -fsS http://127.0.0.1:8080/health
 2. `CI` workflow 运行（后端、前端、Docker 构建）。
 3. CI 全部通过后，`Deploy` workflow 自动触发：
    - SSH 登录服务器
-   - 先把当前镜像备份为 `jvs-agent:rollback` 和 `jvs-agent:backup-<时间戳>-<sha>`（保留最近 3 个）
+   - 先把当前镜像备份为 `jvs-agent:rollback`（只保留 1 个）
    - `git fetch` + `git reset --hard` 到 `workflow_run.head_sha`（CI 验证过的 commit，不会部署未验证的最新 master）
    - `docker compose up -d --build --remove-orphans`
    - 轮询 `http://127.0.0.1:<端口>/health`；失败时输出最近 120 行日志，并把 `latest` 指回备份镜像、`docker compose up -d --no-build` 重启，不重新构建
@@ -188,11 +188,11 @@ sudo ufw enable
 
 ## 七、回滚
 
-每次部署前都会把**当前运行的镜像**备份下来：
+每次部署前都会把**当前运行的镜像**备份下来，只保留一个：
 
-- `jvs-agent:rollback`：最近一次部署前的镜像，回滚用
-- `jvs-agent:backup-<时间戳>-<sha>`：带版本信息的备份，保留最近 3 个
-- `.deploy-state/previous-sha`：部署前代码 commit，用于同步恢复 compose 配置
+- `jvs-agent:rollback`：上一次部署前的镜像，回滚用
+- `.deploy-state/current-sha`：上一次实际部署的 commit（备份版本以它为准，不依赖服务器上的 git HEAD）
+- `.deploy-state/previous-sha`：本次部署前的 commit，用于同步恢复 compose 配置
 
 健康检查或构建失败时会自动回滚：
 
@@ -219,8 +219,9 @@ docker compose up -d --no-build --remove-orphans
 说明：
 
 - 回滚只恢复应用镜像和代码，不会回滚 `.env` 配置。
-- 连续部署多次时，`jvs-agent:rollback` 始终指向“上一次部署前”的版本；更早的版本在 `jvs-agent:backup-*` 标签里（保留 3 个）。
-- 每次回滚后会清理悬空镜像，避免失败版本占满磁盘。
+- 只保留 1 个回滚镜像：`jvs-agent:rollback` 始终指向“上一次部署前”的版本，更早的备份不再保留。
+- 首次部署失败时会移除坏镜像的 `latest` 标签，避免下次部署把它当作备份。
+- 每次部署/回滚后会清理悬空镜像，避免失败版本占满磁盘。
 
 ## 八、常见问题
 

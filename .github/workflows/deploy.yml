@@ -49,16 +49,19 @@ jobs:
             IMAGE="jvs-agent:latest"
             mkdir -p .deploy-state
 
-            # 部署前备份当前镜像：回滚时直接复用，无需重新构建。
-            PREV_SHA="$(git rev-parse HEAD)"
+            # 上一次真正部署的 commit；服务器目录可能被手工切换过，不能直接信 git HEAD。
+            if [ -f .deploy-state/current-sha ]; then
+              PREV_SHA="$(cat .deploy-state/current-sha)"
+            else
+              PREV_SHA="$(git rev-parse HEAD)"
+            fi
+
+            # 部署前备份当前镜像：只保留一个回滚镜像，失败时直接复用，无需重新构建。
             PREV_IMAGE_ID="$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null || true)"
-            PREV_TAG=""
             if [ -n "$PREV_IMAGE_ID" ]; then
-              PREV_TAG="jvs-agent:backup-$(date +%s)-$(git rev-parse --short HEAD)"
-              docker tag "$PREV_IMAGE_ID" "$PREV_TAG"
               docker tag "$PREV_IMAGE_ID" jvs-agent:rollback
               echo "$PREV_SHA" > .deploy-state/previous-sha
-              echo "==> 已备份当前镜像: ${PREV_TAG} (${PREV_IMAGE_ID})，commit ${PREV_SHA}"
+              echo "==> 已备份当前镜像 jvs-agent:rollback (${PREV_IMAGE_ID})，commit ${PREV_SHA}"
             else
               echo "==> 首次部署，没有可备份的旧镜像"
             fi
@@ -87,6 +90,8 @@ jobs:
               else
                 echo "==> 备份镜像不可用，停止失败版本容器" >&2
                 docker compose down --remove-orphans >&2 || true
+                # 去掉坏镜像的 latest 标签，避免下次部署把它当成备份。
+                docker rmi "$IMAGE" >&2 || true
               fi
               docker image prune -f >&2 || true
               docker compose ps >&2 || true
@@ -115,9 +120,9 @@ jobs:
 
             if [ "$healthy" = "true" ]; then
               echo "部署成功"
-              # 只保留最近 3 个备份标签，并清理因此产生的悬空镜像。
+              # 只保留一个回滚镜像：清理历史 backup-* 标签，再回收悬空镜像。
               docker images --format '{{.Repository}}:{{.Tag}}' --filter 'reference=jvs-agent:backup-*' \
-                | sort -r | tail -n +4 | xargs -r docker rmi >/dev/null 2>&1 || true
+                | xargs -r docker rmi >/dev/null 2>&1 || true
               docker image prune -f >/dev/null 2>&1 || true
               exit 0
             fi
