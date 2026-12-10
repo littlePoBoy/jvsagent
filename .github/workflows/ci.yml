@@ -32,7 +32,7 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --frozen --extra dev
+        run: uv sync --locked --extra dev
 
       # github 输出格式会把问题直接标注到 PR diff 的对应行。
       - name: Lint
@@ -77,6 +77,8 @@ jobs:
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    # 模型接口异常时最多等 45 分钟，避免一直挂起；正常一次审查约 15-25 分钟。
+    timeout-minutes: 45
     environment: review
     permissions:
       contents: read
@@ -108,12 +110,30 @@ jobs:
             exit 1
           fi
 
+      # GitHub Runner 需要能访问模型接口；000 表示连接超时/失败。
+      - name: Check model endpoint reachability
+        run: |
+          code="$(curl -sS -m 15 -o /dev/null -w '%{http_code}' \
+            -X POST "$ANTHROPIC_BASE_URL/v1/messages" \
+            -H 'content-type: application/json' -d '{}' || echo 000)"
+          echo "endpoint HTTP status: $code"
+          if [ "$code" = "000" ]; then
+            echo "::error::无法从 GitHub Runner 连接模型接口 $ANTHROPIC_BASE_URL"
+            exit 1
+          fi
+
       - name: Load review prompt
         id: prompt
         run: |
+          git fetch --no-tags origin master >/dev/null 2>&1 || true
           {
             echo 'PROMPT<<PROMPT_EOF'
-            cat .github/prompts/review.md
+            # 优先使用 base 分支的提示词，避免 PR 同时改写审查规则；首次引入时回退到当前分支。
+            if git show origin/master:.github/prompts/review.md > /tmp/review-prompt.md 2>/dev/null; then
+              cat /tmp/review-prompt.md
+            else
+              cat .github/prompts/review.md
+            fi
             echo ''
             echo "REPO: ${{ github.repository }}"
             echo "PR NUMBER: ${{ github.event.pull_request.number }}"

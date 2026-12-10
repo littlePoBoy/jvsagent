@@ -45,9 +45,21 @@ jobs:
               exit 1
             fi
 
-            echo "==> 拉取 master"
-            git fetch --prune origin master
-            git pull --ff-only origin master
+            # workflow_run 触发时固定部署 CI 验证过的 commit；手动触发时部署 master 最新提交。
+            TARGET_SHA="${{ github.event.workflow_run.head_sha }}"
+            PREV_SHA="$(git rev-parse HEAD)"
+            echo "==> 当前 commit: ${PREV_SHA}"
+
+            if [ -n "$TARGET_SHA" ]; then
+              echo "==> 拉取 CI 验证过的 commit: ${TARGET_SHA}"
+              git fetch --prune origin "$TARGET_SHA"
+              git reset --hard "$TARGET_SHA"
+            else
+              echo "==> 拉取 master 最新提交"
+              git fetch --prune origin master
+              git reset --hard origin/master
+            fi
+            echo "==> 部署 commit: $(git rev-parse HEAD)"
 
             echo "==> 构建并启动容器"
             docker compose up -d --build --remove-orphans
@@ -56,16 +68,24 @@ jobs:
             PORT="${PORT:-8080}"
 
             echo "==> 健康检查 127.0.0.1:${PORT}/health"
+            healthy=false
             for _ in $(seq 1 24); do
               if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
-                echo "部署成功"
-                docker image prune -f >/dev/null 2>&1 || true
-                exit 0
+                healthy=true
+                break
               fi
               sleep 5
             done
 
-            echo "健康检查失败，输出最近日志：" >&2
+            if [ "$healthy" = "true" ]; then
+              echo "部署成功"
+              exit 0
+            fi
+
+            echo "健康检查失败，输出最近日志并回滚到 ${PREV_SHA}" >&2
             docker compose ps >&2 || true
             docker compose logs --tail=120 >&2 || true
+
+            git reset --hard "$PREV_SHA"
+            docker compose up -d --build --remove-orphans >&2 || true
             exit 1

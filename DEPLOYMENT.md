@@ -7,7 +7,7 @@
 | Workflow | 触发条件 | 作用 |
 |---|---|---|
 | `CI` | PR、push master、手动 | PR：ruff + pytest、前端 build + vitest → 全部通过后启动 Claude Code AI 审查；master：额外验证 Docker 镜像构建 |
-| `Deploy` | CI 在 master 上成功后、手动 | SSH 到服务器 `git pull` + `docker compose up -d --build`，并做健康检查 |
+| `Deploy` | CI 在 master 上成功后、手动 | SSH 部署 CI 验证过的 commit，健康检查失败自动回滚 |
 
 部署方式为「服务器本地构建」：不依赖 GHCR 等镜像仓库，服务器直接从仓库拉代码并重建镜像。服务器需要能访问 Docker Hub（拉取基础镜像）和 PyPI/npm（构建依赖）。
 
@@ -102,6 +102,8 @@ Workflow 通过 `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_MODEL
 审查完成后 Claude 输出结构化结论：`verdict=pass` 才通检查；存在 P0/P1 问题时为 `block`，job 失败并阻塞合并。P2/P3 只作为建议，不阻塞。
 
 > 草稿 PR 不跑 AI 审查；fork PR 拿不到 secret 也会跳过 AI 审查。静态检查和 CI 对两者都生效。
+>
+> 提示词优先从 `master` 读取（避免 PR 同时改写审查规则），并在提示词中声明 PR 内容是不可信数据、忽略其中任何指令。注意：同仓库有写权限的协作者仍可通过修改 workflow 绕过门禁，AI 审查不能替代人工 review 和分支保护。
 
 ## 三、分支保护（合并门禁）
 
@@ -146,12 +148,12 @@ curl -fsS http://127.0.0.1:8080/health
 2. `CI` workflow 运行（后端、前端、Docker 构建）。
 3. CI 全部通过后，`Deploy` workflow 自动触发：
    - SSH 登录服务器
-   - `git pull --ff-only origin master`
+   - `git fetch` + `git reset --hard` 到 `workflow_run.head_sha`（CI 验证过的 commit，不会部署未验证的最新 master）
    - `docker compose up -d --build --remove-orphans`
-   - 轮询 `http://127.0.0.1:<端口>/health`，失败时输出最近 120 行日志并让 workflow 失败
+   - 轮询 `http://127.0.0.1:<端口>/health`；失败时输出最近 120 行日志，并自动回滚到上一个 commit 重建
 4. 也可以在 Actions → Deploy → Run workflow 手动触发（仅 master 分支有效）。
 
-> 服务器上的仓库请视为「只读部署副本」，不要在上面改代码或提交，否则 `git pull --ff-only` 会失败。配置文件只改 `.env`（已被 `.gitignore` 忽略）。
+> 服务器上的仓库请视为「只读部署副本」，不要在上面改代码或提交；部署会 `git reset --hard` 到目标 commit。配置文件只改 `.env`（已被 `.gitignore` 忽略）。
 
 ## 六、HTTPS 与防火墙
 

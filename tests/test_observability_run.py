@@ -40,7 +40,7 @@ def _run_context() -> RunContext:
 def test_agent_trace_records_context_attributes_and_child_parent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 生产默认不采集对话内容；该用例专门验证采集与脱敏，需要显式开启。
+    # 该用例专门验证采集与脱敏，显式开启开关，避免依赖全局默认配置。
     monkeypatch.setattr(settings, "trace_capture_inputs", True)
     exporter = _exporter()
     context = _run_context()
