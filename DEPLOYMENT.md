@@ -222,3 +222,9 @@ docker compose up -d --no-build --remove-orphans
 - 连续部署多次时，`jvs-agent:rollback` 始终指向“上一次部署前”的版本；更早的版本在 `jvs-agent:backup-*` 标签里（保留 3 个）。
 - 每次回滚后会清理悬空镜像，避免失败版本占满磁盘。
 
+## 八、常见问题
+
+- **构建卡在拉取基础镜像**：服务器访问 Docker Hub 不稳定时，给 Docker 配置镜像加速器。
+- **AI 审查提示缺少配置**：检查 `review` 环境下 `CLAUDE_CODE_API_KEY`、`CLAUDE_BASE_URL`、`CLAUDE_MODEL` 三项是否都存在；fork PR 跳过属于预期行为。
+- **健康检查失败**：先看 `docker compose logs --tail=200`；常见原因是 `.env` 中 `POSTGRES_DSN` / `MILVUS_URI` 在容器内不可达。
+- **部署成功但页面打不开**：确认反向代理指向 `127.0.0.1:8080`，以及 `JVS_AGENT_PORT` 与健康检查端口一致。

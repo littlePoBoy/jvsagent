@@ -82,11 +82,10 @@ jobs:
               echo "==> 回滚到部署前版本: commit ${PREV_SHA}" >&2
               # 先恢复代码，确保用旧版本的 compose 配置启动旧镜像。
               git reset --hard "$PREV_SHA" >&2 || true
-              if [ -n "$PREV_IMAGE_ID" ]; then
-                docker tag "$PREV_IMAGE_ID" "$IMAGE"
+              if [ -n "$PREV_IMAGE_ID" ] && docker tag "$PREV_IMAGE_ID" "$IMAGE"; then
                 docker compose up -d --no-build --remove-orphans >&2 || true
               else
-                # 首次部署没有旧镜像，清理失败的新容器，避免线上继续运行坏版本。
+                echo "==> 备份镜像不可用，停止失败版本容器" >&2
                 docker compose down --remove-orphans >&2 || true
               fi
               docker image prune -f >&2 || true
