@@ -30,3 +30,6 @@ docs
 !docs/
 docs/*
 !docs/agent-observability-phoenix.md
+
+# 服务器部署状态（记录上一次 commit，不提交）
+.deploy-state/

@@ -7,7 +7,7 @@
 | Workflow | 触发条件 | 作用 |
 |---|---|---|
 | `CI` | PR、push master、手动 | PR：ruff + pytest、前端 build + vitest → 全部通过后启动 Claude Code AI 审查；master：额外验证 Docker 镜像构建 |
-| `Deploy` | CI 在 master 上成功后、手动 | SSH 部署 CI 验证过的 commit，健康检查失败自动回滚 |
+| `Deploy` | CI 在 master 上成功后、手动 | 部署前备份当前镜像，SSH 部署 CI 验证过的 commit，失败自动回滚旧镜像 |
 
 部署方式为「服务器本地构建」：不依赖 GHCR 等镜像仓库，服务器直接从仓库拉代码并重建镜像。服务器需要能访问 Docker Hub（拉取基础镜像）和 PyPI/npm（构建依赖）。
 
@@ -148,9 +148,10 @@ curl -fsS http://127.0.0.1:8080/health
 2. `CI` workflow 运行（后端、前端、Docker 构建）。
 3. CI 全部通过后，`Deploy` workflow 自动触发：
    - SSH 登录服务器
+   - 先把当前镜像备份为 `jvs-agent:rollback` 和 `jvs-agent:backup-<时间戳>-<sha>`（保留最近 3 个）
    - `git fetch` + `git reset --hard` 到 `workflow_run.head_sha`（CI 验证过的 commit，不会部署未验证的最新 master）
    - `docker compose up -d --build --remove-orphans`
-   - 轮询 `http://127.0.0.1:<端口>/health`；失败时输出最近 120 行日志，并自动回滚到上一个 commit 重建
+   - 轮询 `http://127.0.0.1:<端口>/health`；失败时输出最近 120 行日志，并把 `latest` 指回备份镜像、`docker compose up -d --no-build` 重启，不重新构建
 4. 也可以在 Actions → Deploy → Run workflow 手动触发（仅 master 分支有效）。
 
 > 服务器上的仓库请视为「只读部署副本」，不要在上面改代码或提交；部署会 `git reset --hard` 到目标 commit。配置文件只改 `.env`（已被 `.gitignore` 忽略）。
@@ -187,20 +188,39 @@ sudo ufw enable
 
 ## 七、回滚
 
-推荐在 GitHub 上 `git revert` 出问题的提交并合并，Deploy 会自动重新部署上一版。紧急情况下也可以在服务器手动回滚：
+每次部署前都会把**当前运行的镜像**备份下来：
+
+- `jvs-agent:rollback`：最近一次部署前的镜像，回滚用
+- `jvs-agent:backup-<时间戳>-<sha>`：带版本信息的备份，保留最近 3 个
+- `.deploy-state/previous-sha`：部署前代码 commit，用于同步恢复 compose 配置
+
+健康检查或构建失败时会自动回滚：
+
+1. `git reset --hard` 回部署前 commit，确保使用旧版本的 `docker-compose.yml`
+2. 把 `latest` 指回备份镜像
+3. `docker compose up -d --no-build` 用旧镜像重启，**不重新构建**
+
+首次部署没有旧镜像时，失败会执行 `docker compose down` 清理坏容器，避免线上继续运行失败版本。
+
+紧急情况下也可以在服务器手动回滚：
 
 ```bash
 cd /opt/jvs/jvsagent
-git log --oneline -5
-git checkout <上一个正常提交>
-docker compose up -d --build
+
+# 1. 恢复部署前的代码（compose 配置）
+PREV_SHA="$(cat .deploy-state/previous-sha)"
+git reset --hard "$PREV_SHA"
+
+# 2. 恢复部署前的镜像并重启
+docker tag jvs-agent:rollback jvs-agent:latest
+docker compose up -d --no-build --remove-orphans
 ```
 
-回滚完成后记得把服务器切回 `master`，否则下次自动部署的 `git pull` 会失败：
+说明：
 
-```bash
-git switch master && git pull --ff-only
-```
+- 回滚只恢复应用镜像和代码，不会回滚 `.env` 配置。
+- 连续部署多次时，`jvs-agent:rollback` 始终指向“上一次部署前”的版本；更早的版本在 `jvs-agent:backup-*` 标签里（保留 3 个）。
+- 每次回滚后会清理悬空镜像，避免失败版本占满磁盘。
 
 ## 八、常见问题
 

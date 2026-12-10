@@ -45,11 +45,26 @@ jobs:
               exit 1
             fi
 
+            # 与 docker-compose.yml 中的 image 保持一致。
+            IMAGE="jvs-agent:latest"
+            mkdir -p .deploy-state
+
+            # 部署前备份当前镜像：回滚时直接复用，无需重新构建。
+            PREV_SHA="$(git rev-parse HEAD)"
+            PREV_IMAGE_ID="$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null || true)"
+            PREV_TAG=""
+            if [ -n "$PREV_IMAGE_ID" ]; then
+              PREV_TAG="jvs-agent:backup-$(date +%s)-$(git rev-parse --short HEAD)"
+              docker tag "$PREV_IMAGE_ID" "$PREV_TAG"
+              docker tag "$PREV_IMAGE_ID" jvs-agent:rollback
+              echo "$PREV_SHA" > .deploy-state/previous-sha
+              echo "==> 已备份当前镜像: ${PREV_TAG} (${PREV_IMAGE_ID})，commit ${PREV_SHA}"
+            else
+              echo "==> 首次部署，没有可备份的旧镜像"
+            fi
+
             # workflow_run 触发时固定部署 CI 验证过的 commit；手动触发时部署 master 最新提交。
             TARGET_SHA="${{ github.event.workflow_run.head_sha }}"
-            PREV_SHA="$(git rev-parse HEAD)"
-            echo "==> 当前 commit: ${PREV_SHA}"
-
             if [ -n "$TARGET_SHA" ]; then
               echo "==> 拉取 CI 验证过的 commit: ${TARGET_SHA}"
               git fetch --prune origin "$TARGET_SHA"
@@ -59,10 +74,31 @@ jobs:
               git fetch --prune origin master
               git reset --hard origin/master
             fi
-            echo "==> 部署 commit: $(git rev-parse HEAD)"
+            CURRENT_SHA="$(git rev-parse HEAD)"
+            echo "$CURRENT_SHA" > .deploy-state/current-sha
+            echo "==> 部署 commit: ${CURRENT_SHA}"
+
+            rollback() {
+              echo "==> 回滚到部署前版本: commit ${PREV_SHA}" >&2
+              # 先恢复代码，确保用旧版本的 compose 配置启动旧镜像。
+              git reset --hard "$PREV_SHA" >&2 || true
+              if [ -n "$PREV_IMAGE_ID" ] && docker tag "$PREV_IMAGE_ID" "$IMAGE"; then
+                docker compose up -d --no-build --remove-orphans >&2 || true
+              else
+                echo "==> 备份镜像不可用，停止失败版本容器" >&2
+                docker compose down --remove-orphans >&2 || true
+              fi
+              docker image prune -f >&2 || true
+              docker compose ps >&2 || true
+            }
 
             echo "==> 构建并启动容器"
-            docker compose up -d --build --remove-orphans
+            if ! docker compose up -d --build --remove-orphans; then
+              echo "构建或启动失败" >&2
+              docker compose logs --tail=120 >&2 || true
+              rollback
+              exit 1
+            fi
 
             PORT="$(sed -n 's/^JVS_AGENT_PORT=//p' .env | tail -n 1)"
             PORT="${PORT:-8080}"
@@ -79,13 +115,14 @@ jobs:
 
             if [ "$healthy" = "true" ]; then
               echo "部署成功"
+              # 只保留最近 3 个备份标签，并清理因此产生的悬空镜像。
+              docker images --format '{{.Repository}}:{{.Tag}}' --filter 'reference=jvs-agent:backup-*' \
+                | sort -r | tail -n +4 | xargs -r docker rmi >/dev/null 2>&1 || true
+              docker image prune -f >/dev/null 2>&1 || true
               exit 0
             fi
 
-            echo "健康检查失败，输出最近日志并回滚到 ${PREV_SHA}" >&2
-            docker compose ps >&2 || true
+            echo "健康检查失败，输出最近日志并回滚" >&2
             docker compose logs --tail=120 >&2 || true
-
-            git reset --hard "$PREV_SHA"
-            docker compose up -d --build --remove-orphans >&2 || true
+            rollback
             exit 1
