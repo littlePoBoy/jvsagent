@@ -1,0 +1,71 @@
+name: Deploy
+
+on:
+  # CI 在 master 上通过后自动部署；PR 的 CI 结果不会触发。
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to cloud server
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ vars.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ vars.DEPLOY_PORT || 22 }}
+          command_timeout: 20m
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd "${{ vars.DEPLOY_PATH }}"
+
+            if [ ! -f .env ]; then
+              echo "部署目录缺少 .env，请先在服务器上按 DEPLOYMENT.md 完成配置" >&2
+              exit 1
+            fi
+
+            echo "==> 拉取 master"
+            git fetch --prune origin master
+            git pull --ff-only origin master
+
+            echo "==> 构建并启动容器"
+            docker compose up -d --build --remove-orphans
+
+            PORT="$(sed -n 's/^JVS_AGENT_PORT=//p' .env | tail -n 1)"
+            PORT="${PORT:-8080}"
+
+            echo "==> 健康检查 127.0.0.1:${PORT}/health"
+            for _ in $(seq 1 24); do
+              if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
+                echo "部署成功"
+                docker image prune -f >/dev/null 2>&1 || true
+                exit 0
+              fi
+              sleep 5
+            done
+
+            echo "健康检查失败，输出最近日志：" >&2
+            docker compose ps >&2 || true
+            docker compose logs --tail=120 >&2 || true
+            exit 1
