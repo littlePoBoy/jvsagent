@@ -10,7 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.messages import router as messages_router
 from app.api.routes import router
 from app.api.scheduled_tasks import router as scheduled_tasks_router
-from app.auth import AuthMiddleware, router as auth_router
+from app.auth import AuthMiddleware
+from app.auth import router as auth_router
 from app.config import settings
 from app.logging import setup_logging
 from app.observability.middleware import TraceContextMiddleware

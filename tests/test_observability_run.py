@@ -8,6 +8,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
+from app.config import settings
 from app.observability.attributes import (
     INPUT_VALUE,
     JVS_RUN_ID,
@@ -36,7 +37,11 @@ def _run_context() -> RunContext:
     )
 
 
-def test_agent_trace_records_context_attributes_and_child_parent() -> None:
+def test_agent_trace_records_context_attributes_and_child_parent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 该用例专门验证采集与脱敏，显式开启开关，避免依赖全局默认配置。
+    monkeypatch.setattr(settings, "trace_capture_inputs", True)
     exporter = _exporter()
     context = _run_context()
 
@@ -74,7 +79,10 @@ def test_agent_trace_records_context_attributes_and_child_parent() -> None:
     assert root.status.status_code == StatusCode.OK
 
 
-def test_agent_trace_records_output_and_redacted_error() -> None:
+def test_agent_trace_records_output_and_redacted_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "trace_capture_outputs", True)
     exporter = _exporter()
 
     with pytest.raises(RuntimeError, match="failed"):
