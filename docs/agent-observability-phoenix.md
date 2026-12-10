@@ -142,8 +142,8 @@ OTLP HTTP:  http://localhost:6006
 | `OTEL_SERVICE_NAME` | `jvs-agent` | 服务名 |
 | `OTEL_SERVICE_VERSION` | `0.1.0` | 应用版本 |
 | `TRACE_SAMPLE_RATE` | `1.0` | Trace 采样率 |
-| `TRACE_CAPTURE_INPUTS` | `true` | 是否采集模型输入 |
-| `TRACE_CAPTURE_OUTPUTS` | `true` | 是否采集模型输出 |
+| `TRACE_CAPTURE_INPUTS` | `false` | 是否采集模型输入 |
+| `TRACE_CAPTURE_OUTPUTS` | `false` | 是否采集模型输出 |
 
 生产环境不能通过前端暴露 `PHOENIX_API_KEY`。
 
@@ -730,10 +730,10 @@ OTEL_SERVICE_VERSION=0.1.0
 TRACE_SAMPLE_RATE=1.0
 TRACE_FLUSH_TIMEOUT_SECONDS=5
 
-# Capture and masking
-TRACE_CAPTURE_INPUTS=true
-TRACE_CAPTURE_OUTPUTS=true
-TRACE_CAPTURE_PROMPTS=true
+# Capture and masking（默认关闭，开启会采集对话内容，注意隐私合规）
+TRACE_CAPTURE_INPUTS=false
+TRACE_CAPTURE_OUTPUTS=false
+TRACE_CAPTURE_PROMPTS=false
 TRACE_CAPTURE_TOOL_DEFINITIONS=false
 TRACE_CAPTURE_IMAGES=false
 

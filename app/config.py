@@ -67,9 +67,10 @@ class Settings(BaseSettings):
     trace_flush_timeout_seconds: int = Field(default=5, ge=1)
 
     # Trace 采集与脱敏
-    trace_capture_inputs: bool = True
-    trace_capture_outputs: bool = True
-    trace_capture_prompts: bool = True
+    # 默认不采集对话内容；开启后提示词和模型输出会发送到遥测后端，请先评估隐私合规。
+    trace_capture_inputs: bool = False
+    trace_capture_outputs: bool = False
+    trace_capture_prompts: bool = False
     trace_capture_tool_definitions: bool = False
     trace_capture_images: bool = False
 
