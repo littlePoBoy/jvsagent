@@ -150,7 +150,7 @@ curl -fsS http://127.0.0.1:8080/health
    - SSH 登录服务器
    - 先把当前镜像备份为 `jvs-agent:rollback`（只保留 1 个）
    - `git fetch` + `git reset --hard` 到 `workflow_run.head_sha`（CI 验证过的 commit，不会部署未验证的最新 master）
-   - `docker compose up -d --build --remove-orphans`
+   - `docker compose up -d --build --force-recreate --remove-orphans`（强制重建容器，确保新镜像真正生效）
    - 轮询 `http://127.0.0.1:<端口>/health`；失败时输出最近 120 行日志，并把 `latest` 指回备份镜像、`docker compose up -d --no-build` 重启，不重新构建
 4. 也可以在 Actions → Deploy → Run workflow 手动触发（仅 master 分支有效）。
 
@@ -198,7 +198,7 @@ sudo ufw enable
 
 1. `git reset --hard` 回部署前 commit，确保使用旧版本的 `docker-compose.yml`
 2. 把 `latest` 指回备份镜像
-3. `docker compose up -d --no-build` 用旧镜像重启，**不重新构建**
+3. `docker compose up -d --no-build --force-recreate` 用旧镜像重建容器，**不重新构建镜像**
 
 首次部署没有旧镜像时，失败会执行 `docker compose down` 清理坏容器，避免线上继续运行失败版本。
 
