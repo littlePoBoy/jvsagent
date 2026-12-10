@@ -93,7 +93,7 @@ jobs:
                 rm -f .deploy-state/current-sha
               fi
               if [ -n "$PREV_IMAGE_ID" ] && docker tag "$PREV_IMAGE_ID" "$IMAGE"; then
-                docker compose up -d --no-build --remove-orphans >&2 || true
+                docker compose up -d --no-build --force-recreate --remove-orphans >&2 || true
               else
                 echo "==> 备份镜像不可用，停止失败版本容器" >&2
                 docker compose down --remove-orphans >&2 || true
@@ -105,7 +105,8 @@ jobs:
             }
 
             echo "==> 构建并启动容器"
-            if ! docker compose up -d --build --remove-orphans; then
+            # 强制重建容器，避免 compose 认为配置未变而复用旧容器。
+            if ! docker compose up -d --build --force-recreate --remove-orphans; then
               echo "构建或启动失败" >&2
               docker compose logs --tail=120 >&2 || true
               rollback
