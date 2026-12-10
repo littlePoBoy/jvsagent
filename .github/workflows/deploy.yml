@@ -50,8 +50,10 @@ jobs:
             mkdir -p .deploy-state
 
             # 上一次真正部署的 commit；服务器目录可能被手工切换过，不能直接信 git HEAD。
+            PREV_STATE_EXISTS=false
             if [ -f .deploy-state/current-sha ]; then
               PREV_SHA="$(cat .deploy-state/current-sha)"
+              PREV_STATE_EXISTS=true
             else
               PREV_SHA="$(git rev-parse HEAD)"
             fi
@@ -78,13 +80,18 @@ jobs:
               git reset --hard origin/master
             fi
             CURRENT_SHA="$(git rev-parse HEAD)"
-            echo "$CURRENT_SHA" > .deploy-state/current-sha
             echo "==> 部署 commit: ${CURRENT_SHA}"
 
             rollback() {
               echo "==> 回滚到部署前版本: commit ${PREV_SHA}" >&2
               # 先恢复代码，确保用旧版本的 compose 配置启动旧镜像。
               git reset --hard "$PREV_SHA" >&2 || true
+              # current-sha 只记录“实际在跑的版本”，回滚时恢复为部署前的 commit。
+              if [ "$PREV_STATE_EXISTS" = "true" ]; then
+                echo "$PREV_SHA" > .deploy-state/current-sha
+              else
+                rm -f .deploy-state/current-sha
+              fi
               if [ -n "$PREV_IMAGE_ID" ] && docker tag "$PREV_IMAGE_ID" "$IMAGE"; then
                 docker compose up -d --no-build --remove-orphans >&2 || true
               else
@@ -119,6 +126,8 @@ jobs:
             done
 
             if [ "$healthy" = "true" ]; then
+              # 只有健康检查通过才更新部署版本记录。
+              echo "$CURRENT_SHA" > .deploy-state/current-sha
               echo "部署成功"
               # 只保留一个回滚镜像：清理历史 backup-* 标签，再回收悬空镜像。
               docker images --format '{{.Repository}}:{{.Tag}}' --filter 'reference=jvs-agent:backup-*' \

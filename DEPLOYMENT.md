@@ -191,7 +191,7 @@ sudo ufw enable
 每次部署前都会把**当前运行的镜像**备份下来，只保留一个：
 
 - `jvs-agent:rollback`：上一次部署前的镜像，回滚用
-- `.deploy-state/current-sha`：上一次实际部署的 commit（备份版本以它为准，不依赖服务器上的 git HEAD）
+- `.deploy-state/current-sha`：上一次**成功**部署的 commit（健康检查通过后才写入，备份版本以它为准）
 - `.deploy-state/previous-sha`：本次部署前的 commit，用于同步恢复 compose 配置
 
 健康检查或构建失败时会自动回滚：
@@ -220,6 +220,7 @@ docker compose up -d --no-build --remove-orphans
 
 - 回滚只恢复应用镜像和代码，不会回滚 `.env` 配置。
 - 只保留 1 个回滚镜像：`jvs-agent:rollback` 始终指向“上一次部署前”的版本，更早的备份不再保留。
+- 部署失败时 `current-sha` 会恢复为部署前版本，保证下次备份的版本信息正确。
 - 首次部署失败时会移除坏镜像的 `latest` 标签，避免下次部署把它当作备份。
 - 每次部署/回滚后会清理悬空镜像，避免失败版本占满磁盘。
 
