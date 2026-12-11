@@ -122,6 +122,28 @@ jobs:
             exit 1
           fi
 
+      # 增量审查：在 PR 总结评论中记录上次审到的 head SHA，下次 synchronize 只审之后的提交。
+      # 找不到记录、或该 SHA 因 force-push 不再位于 HEAD 历史中时，回退到全量审查。
+      - name: Resolve incremental review base
+        id: base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          base=""
+          if [ "${{ github.event.action }}" = "synchronize" ]; then
+            base="$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | .body' 2>/dev/null \
+              | grep -oE 'claude-review-sha: [0-9a-f]{40}' | tail -1 | cut -d' ' -f2 || true)"
+          fi
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null \
+             && git merge-base --is-ancestor "$base" "${{ github.event.pull_request.head.sha }}"; then
+            echo "增量审查起点：$base"
+            echo "base_sha=$base" >> "$GITHUB_OUTPUT"
+          else
+            echo "全量审查（无可用增量起点）"
+            echo "base_sha=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Load review prompt
         id: prompt
         run: |
@@ -144,6 +166,10 @@ jobs:
       - name: Run Claude Code review
         id: claude
         uses: anthropics/claude-code-action@v1
+        env:
+          # 非空时只看 REVIEW_BASE_SHA..HEAD_SHA 的新增提交（增量审查）。
+          REVIEW_BASE_SHA: ${{ steps.base.outputs.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         with:
           anthropic_api_key: ${{ secrets.CLAUDE_CODE_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -153,7 +179,7 @@ jobs:
           claude_args: |
             --max-turns 40
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","block"]},"summary":{"type":"string"}},"required":["verdict","summary"]}'
-            --allowedTools "Read,Glob,Grep,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),mcp__github_inline_comment__create_inline_comment"
+            --allowedTools "Read,Glob,Grep,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),mcp__github_inline_comment__create_inline_comment"
 
       # verdict=block 时让 job 失败，配合分支保护实现“审查通过才能合并”。
       - name: Enforce review verdict
