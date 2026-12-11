@@ -59,13 +59,33 @@ def test_redact_masks_signed_url_params_embedded_in_text_and_wss():
 def test_redact_masks_underscore_query_keys():
     result = redact(
         "https://example.com/a?access_token=access-secret"
-        "&api_key=api-secret&sign=sign-secret&channel=1"
+        "&api_key=api-secret&sign=sign-secret"
+        "&session_token=session-secret&channel=1"
     )
 
     assert "access-secret" not in result
     assert "api-secret" not in result
     assert "sign-secret" not in result
+    assert "session-secret" not in result
     assert "channel=1" in result
+
+
+def test_redact_masks_quoted_assignment_values():
+    samples = [
+        "token='single-quoted-secret'",
+        "token='secret with spaces'",
+        'password="double-quoted-secret"',
+        "'api_key': 'dict-single-secret'",
+        '{"session_token": "json-secret", "channel": 1}',
+    ]
+
+    for sample in samples:
+        result = redact(sample)
+        assert "single-quoted-secret" not in result
+        assert "secret with spaces" not in result
+        assert "double-quoted-secret" not in result
+        assert "dict-single-secret" not in result
+        assert "json-secret" not in result
 
 
 def test_redact_handles_nested_url_values():

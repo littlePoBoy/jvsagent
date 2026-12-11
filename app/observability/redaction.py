@@ -27,6 +27,7 @@ _SENSITIVE_QUERY_KEYS = {
     "key",
     "key-pair-id",
     "policy",
+    "session-token",
     "sessiontoken",
     "sign",
     "signature",
@@ -46,13 +47,16 @@ _BEARER_PATTERN = re.compile(r"(?i)(bearer\s+)[a-z0-9._~+/-]+=*")
 _JWT_PATTERN = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
 _PHONE_PATTERN = re.compile(r"\b1[3-9]\d{9}\b")
 _ID_CARD_PATTERN = re.compile(r"\b\d{17}[\dXx]\b")
-_ASSIGNMENT_PATTERN = re.compile(
-    r"(?i)\b("
+_SENSITIVE_ASSIGNMENT_KEYS = (
     r"x-amz-security-token|x-amz-credential|x-amz-signature|"
     r"x-goog-credential|x-goog-signature|"
-    r"access_token|api[_-]?key|app[_-]?secret|key-pair-id|sessiontoken|"
-    r"password|secret|signature|sign|token|sig|auth|policy"
-    r")(\s*[:=]\s*)([^\s,;&'\"]+)"
+    r"access[_-]?token|api[_-]?key|app[_-]?secret|key[_-]?pair[_-]?id|"
+    r"session[_-]?token|password|secret|signature|sign|token|sig|auth|policy|key"
+)
+# 键和值都可能带单/双引号，例如 token='...'、'api_key': "..."。
+_ASSIGNMENT_PATTERN = re.compile(
+    rf"(?i)([\"']?)\b({_SENSITIVE_ASSIGNMENT_KEYS})\1(\s*[:=]\s*)"
+    rf"(?:\"([^\"]*)\"|'([^']*)'|([^\s,;&\"']+))"
 )
 
 
@@ -77,12 +81,21 @@ def _is_sensitive_query_key(key: str) -> bool:
     return False
 
 
+def _redact_assignment(match: re.Match[str]) -> str:
+    quote = match.group(1)
+    if match.group(4) is not None:
+        replacement = f'"{REDACTED}"'
+    elif match.group(5) is not None:
+        replacement = f"'{REDACTED}'"
+    else:
+        replacement = REDACTED
+    return f"{quote}{match.group(2)}{quote}{match.group(3)}{replacement}"
+
+
 def _redact_text_patterns(value: str) -> str:
     value = _BEARER_PATTERN.sub(lambda match: f"{match.group(1)}{REDACTED}", value)
     value = _JWT_PATTERN.sub(REDACTED, value)
-    value = _ASSIGNMENT_PATTERN.sub(
-        lambda match: f"{match.group(1)}{match.group(2)}{REDACTED}", value
-    )
+    value = _ASSIGNMENT_PATTERN.sub(_redact_assignment, value)
     value = _PHONE_PATTERN.sub(
         lambda match: f"{match.group(0)[:3]}********{match.group(0)[-2:]}", value
     )
