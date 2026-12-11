@@ -9,8 +9,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from app.main import app
+from app.observability.tracing import configure_tracing_for_tests, get_tracer
 from app.scheduling.models import ScheduleDraft, ScheduledTask, ScheduledTaskRun, TaskStatus
 from app.scheduling.parser import parse_schedule_prompt, validate_schedule_draft
 from app.scheduling.repository import ScheduledTaskRepository
@@ -178,6 +182,30 @@ async def test_run_scheduled_task_records_success_and_blocks_disabled_task(tmp_p
 
     get_agent.assert_not_called()
     assert repository.list_runs(task.id)[0].status == "blocked"
+
+
+async def test_scheduled_task_trace_is_independent_from_http_parent(tmp_path: Path):
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    repository = ScheduledTaskRepository(tmp_path / "scheduled-tasks.db")
+    repository.initialize()
+    task = make_task()
+    repository.create_task(task)
+
+    with patch("app.scheduling.runner.get_scheduled_agent", return_value=FakeAgent()):
+        with get_tracer("tests").start_as_current_span("POST /scheduled-tasks"):
+            await run_scheduled_task(
+                task.id,
+                scheduled_for="2026-10-08T09:00:00+08:00",
+                repository=repository,
+            )
+
+    scheduled = next(
+        span for span in exporter.get_finished_spans() if span.name == "jvs.scheduled_task"
+    )
+    assert scheduled.parent is None
 
 
 async def test_scheduler_registers_only_active_tasks(tmp_path: Path):

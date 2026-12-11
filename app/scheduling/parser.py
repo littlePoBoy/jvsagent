@@ -57,6 +57,7 @@ async def parse_schedule_prompt(prompt: str) -> ScheduleDraft:
             f"{SCHEDULE_PARSER_PROMPT}\n\n用户描述：{normalized}",
             config={
                 "callbacks": [ObservabilityCallbackHandler()],
+                "run_name": "schedule-parser",
                 "metadata": {
                     **prompt_metadata(SCHEDULE_PARSER_PROMPT, "schedule-parser"),
                 },

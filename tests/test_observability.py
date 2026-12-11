@@ -11,8 +11,9 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from app.observability.attributes import JVS_RUN_ID, JVS_TRIGGER, OPENINFERENCE_SPAN_KIND
 from app.observability.config import ObservabilityConfig
 from app.observability.context import RunContext, bind_run_context, current_run_context
+from app.observability.filters import should_exclude_from_telemetry
 from app.observability.prompt import prompt_metadata
-from app.observability.redaction import redact
+from app.observability.redaction import redact, truncate_for_trace
 from app.observability.tracing import configure_tracing_for_tests, get_tracer, record_span_error
 from app.observability.usage import TokenUsage, extract_token_usage
 
@@ -35,6 +36,99 @@ def test_redact_removes_secrets_tokens_and_signed_query_values():
     assert result["play_url"].startswith("[URL:video.example.com:")
     assert result["nested"][0]["password"] == "[REDACTED]"
     assert result["nested"][0]["device_sn"] == "camera-001"
+
+
+def test_redact_masks_signed_url_params_embedded_in_text_and_wss():
+    snapshot = (
+        "{'code': 1000, 'data': {'url': "
+        "'https://bucket.example.com/a.jpg?X-Amz-Credential=AKLTODUz"
+        "&X-Amz-Signature=abcdef123456&channel=1'}}"
+    )
+    live = "wss://media.example.com:20380/live/123?token=abcdef123456"
+
+    redacted_snapshot = redact(snapshot)
+    redacted_live = redact(live)
+
+    assert "AKLTODUz" not in redacted_snapshot
+    assert "abcdef123456" not in redacted_snapshot
+    assert "channel=1" in redacted_snapshot
+    assert "abcdef123456" not in redacted_live
+    assert redacted_live.startswith("wss://media.example.com:20380/live/123?")
+
+
+def test_redact_masks_underscore_query_keys():
+    result = redact(
+        "https://example.com/a?access_token=access-secret"
+        "&api_key=api-secret&sign=sign-secret"
+        "&session_token=session-secret&channel=1"
+    )
+
+    assert "access-secret" not in result
+    assert "api-secret" not in result
+    assert "sign-secret" not in result
+    assert "session-secret" not in result
+    assert "channel=1" in result
+
+
+def test_redact_masks_quoted_assignment_values():
+    samples = [
+        "token='single-quoted-secret'",
+        "token='secret with spaces'",
+        "password=P@ss'w0rd",
+        "token='unclosed-secret",
+        'password="double-quoted-secret"',
+        "'api_key': 'dict-single-secret'",
+        '{"session_token": "json-secret", "channel": 1}',
+    ]
+
+    for sample in samples:
+        result = redact(sample)
+        assert "single-quoted-secret" not in result
+        assert "secret with spaces" not in result
+        assert "P@ss'w0rd" not in result
+        assert "unclosed-secret" not in result
+        assert "double-quoted-secret" not in result
+        assert "dict-single-secret" not in result
+        assert "json-secret" not in result
+
+
+def test_redact_handles_nested_url_values():
+    result = redact(
+        {"data": {"url": "https://bucket.example.com/a.jpg?X-Amz-Signature=abcdef123456"}}
+    )
+
+    assert "abcdef123456" not in result["data"]["url"]
+    assert result["data"]["url"].startswith("https://bucket.example.com/a.jpg?")
+
+
+def test_redact_malformed_url_still_masks_sensitive_query_values():
+    result = redact("https://[::1/bad?X-Amz-Signature=abcdef123456&token=secret-token")
+
+    assert "abcdef123456" not in result
+    assert "secret-token" not in result
+
+
+def test_truncate_for_trace_redacts_and_limits_length():
+    text = truncate_for_trace("token=secret " + "x" * 200, max_chars=50)
+
+    assert "secret" not in text
+    assert len(text) > 50
+    assert "truncated" in text
+
+
+def test_trace_exclude_paths_only_skip_get_and_health(monkeypatch):
+    monkeypatch.setattr(
+        "app.observability.filters.settings.trace_exclude_paths",
+        "/health,/api/v1/scheduled-tasks",
+    )
+    scope = {"type": "http", "path": "/health", "method": "POST"}
+    assert should_exclude_from_telemetry(scope) is True
+
+    scope = {"type": "http", "path": "/api/v1/scheduled-tasks", "method": "GET"}
+    assert should_exclude_from_telemetry(scope) is True
+
+    scope = {"type": "http", "path": "/api/v1/scheduled-tasks", "method": "POST"}
+    assert should_exclude_from_telemetry(scope) is False
 
 
 def test_extract_token_usage():

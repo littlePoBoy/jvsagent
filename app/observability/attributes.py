@@ -5,7 +5,7 @@ from typing import Any
 from openinference.semconv.trace import OpenInferenceSpanKindValues, SpanAttributes
 from opentelemetry.trace import Span
 
-from app.observability.context import RunContext
+from app.observability.context import RunContext, current_run_context
 
 OPENINFERENCE_SPAN_KIND = SpanAttributes.OPENINFERENCE_SPAN_KIND
 SESSION_ID = SpanAttributes.SESSION_ID
@@ -61,6 +61,13 @@ def set_run_attributes(span: Span, context: RunContext) -> None:
         span.set_attribute(JVS_TASK_ID, context.task_id)
     if context.approval_id:
         span.set_attribute(JVS_APPROVAL_ID, context.approval_id)
+
+
+def set_current_run_attributes(span: Span) -> None:
+    """把当前 RunContext 的业务属性写到任意 Span 上。"""
+    context = current_run_context()
+    if context is not None:
+        set_run_attributes(span, context)
 
 
 def set_attributes(span: Span, attributes: dict[str, Any]) -> None:

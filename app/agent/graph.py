@@ -19,19 +19,14 @@ from app.agent.state import AgentState
 from app.agent.tools import all_tools
 from app.config import settings
 from app.observability.attributes import (
-    INPUT_MIME_TYPE,
-    INPUT_VALUE,
     JVS_APPROVAL_ID,
-    JVS_MODEL_PROVIDER,
     JVS_TOOL_CALL_ID,
-    LLM_MODEL_NAME,
-    OUTPUT_MIME_TYPE,
-    OUTPUT_VALUE,
-    SPAN_KIND_CHAIN,
     SPAN_KIND_GUARDRAIL,
     SPAN_KIND_TOOL,
     TOOL_NAME,
     TOOL_PARAMETERS,
+    set_current_run_attributes,
+    set_run_attributes,
     set_span_kind,
 )
 from app.observability.context import current_run_context
@@ -114,6 +109,7 @@ def _start_tool_span(tool_call: dict[str, Any]):
         context=langchain_parent_context(),
     )
     set_span_kind(span, SPAN_KIND_TOOL)
+    set_current_run_attributes(span)
     span.set_attribute(TOOL_NAME, str(tool_call["name"]))
     span.set_attribute(
         TOOL_PARAMETERS,
@@ -238,42 +234,25 @@ def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYST
     )
 
     async def agent_node(state: AgentState, config: RunnableConfig):
-        """Agent 节点：调用 LLM 决定下一步动作。"""
+        """决策节点：调用 LLM 决定下一步动作。
+
+        节点名刻意不包含 ``agent``，避免 OpenInference 自动把内部节点标记成
+        AGENT，导致一次运行出现多个 AGENT Span。
+        """
         messages = [SystemMessage(content=render_system_prompt(system_prompt))] + state["messages"]
         logger.info("Agent 调用 LLM: messages=%d", len(messages))
-        tracer = get_tracer("jvs.agent")
-        with tracer.start_as_current_span(
-            "jvs.langgraph.agent",
-            context=langchain_parent_context(),
-        ) as span:
-            set_span_kind(span, SPAN_KIND_CHAIN)
-            span.set_attribute(LLM_MODEL_NAME, settings.doubao_model)
-            span.set_attribute(JVS_MODEL_PROVIDER, "doubao")
-            try:
-                span.set_attribute(
-                    INPUT_VALUE,
-                    str(redact([message.model_dump() for message in messages])),
-                )
-                span.set_attribute(INPUT_MIME_TYPE, "application/json")
-                prompt_id = (
-                    "system-device-agent"
-                    if system_prompt == SYSTEM_PROMPT
-                    else "scheduled-task-agent"
-                )
-                llm_config = {
-                    **config,
-                    "metadata": {
-                        **(config.get("metadata") or {}),
-                        **prompt_metadata(system_prompt, prompt_id),
-                    },
-                }
-                response = await stream_llm_response(llm, messages, llm_config)
-                span.set_attribute(OUTPUT_VALUE, str(redact(response.model_dump())))
-                span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
-                mark_span_ok(span)
-            except Exception as exc:
-                record_span_error(span, exc)
-                raise
+        prompt_id = (
+            "system-device-agent" if system_prompt == SYSTEM_PROMPT else "scheduled-task-agent"
+        )
+        llm_config = {
+            **config,
+            "run_name": "decide-next-step",
+            "metadata": {
+                **(config.get("metadata") or {}),
+                **prompt_metadata(system_prompt, prompt_id),
+            },
+        }
+        response = await stream_llm_response(llm, messages, llm_config)
         tool_calls = getattr(response, "tool_calls", None) or []
         if tool_calls:
             names = [tc["name"] for tc in tool_calls]
@@ -283,13 +262,13 @@ def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYST
         return {"messages": [response]}
 
     graph = StateGraph(AgentState)
-    graph.add_node("agent", agent_node)
+    graph.add_node("decide_next_step", agent_node)
     graph.add_node("tools", tool_node)
     graph.add_node("reject_sensitive_batch", reject_sensitive_tool_calls)
 
-    graph.add_edge(START, "agent")
+    graph.add_edge(START, "decide_next_step")
     graph.add_conditional_edges(
-        "agent",
+        "decide_next_step",
         route_tool_calls,
         {
             "tools": "tools",
@@ -297,8 +276,8 @@ def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYST
             END: END,
         },
     )
-    graph.add_edge("tools", "agent")
-    graph.add_edge("reject_sensitive_batch", "agent")
+    graph.add_edge("tools", "decide_next_step")
+    graph.add_edge("reject_sensitive_batch", "decide_next_step")
 
     return graph.compile(checkpointer=InMemorySaver())
 
@@ -368,6 +347,8 @@ def register_approval_interrupts(
                 trace_id=format(span_context.trace_id, "032x") if span_context.is_valid else "",
                 root_span_id=format(span_context.span_id, "016x") if span_context.is_valid else "",
             )
+            if run_context is not None:
+                set_run_attributes(span, run_context)
             span.set_attribute(JVS_APPROVAL_ID, record.approval_id)
             span.set_attribute("jvs.approval.status", "pending")
             span.set_attribute("jvs.approval.risk_level", str(value.get("risk_level", "high")))
@@ -410,7 +391,7 @@ async def stream_agent_events(
         async for mode, data in stream:
             if mode == "messages":
                 chunk, metadata = data
-                if metadata.get("langgraph_node") == "agent":
+                if metadata.get("langgraph_node") == "decide_next_step":
                     content, reasoning_content = extract_chunk_content(chunk)
                     if content:
                         yield {"event": "text", "content": content}
@@ -435,7 +416,7 @@ async def stream_agent_events(
                     continue
 
                 messages = update.get("messages", [])
-                if node_name == "agent":
+                if node_name == "decide_next_step":
                     for message in messages:
                         for tool_call in getattr(message, "tool_calls", []) or []:
                             yield {

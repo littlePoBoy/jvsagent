@@ -1,6 +1,6 @@
 # JVS Agent 专项可观测性技术设计（Phoenix 方案）
 
-> 状态：Phase 1（Trace、Token/Cost、耗时）及 Prompt 版本追溯已实现；Dataset / Evaluation / Score 待后续阶段
+> 状态：Phase 1（Trace、Token/Cost、耗时）及 Prompt 版本追溯已实现；已完成数据质量修复（签名 URL 脱敏、`session.id` 统一、AGENT 语义收敛、健康检查/轮询排除、子 Span 业务属性补齐）；Dataset / Evaluation / Score 待后续阶段
 >
 > 范围：Agent Trace、Prompt、Dataset、Evaluation、Score、Token/Cost
 >
@@ -253,6 +253,10 @@ AGENT  jvs.chat
 | `GUARDRAIL` | 风险检查、人工审批门 |
 | `EVALUATOR` | 自动评测或 LLM-as-Judge |
 | `PROMPT` | Prompt 加载、版本选择 |
+
+> `AGENT` 只用于业务根 Span（`jvs.chat` / `jvs.chat.stream` / `jvs.approval_resume` / `jvs.scheduled_task`）。LangGraph 内部决策节点统一为 `CHAIN`，避免一次运行出现多个 `AGENT` Span。
+>
+> 所有业务 Span 的 `session.id` 统一取 `conversation_id`；LLM/TOOL/RETRIEVER 等子 Span 通过回调或显式上下文补齐 `jvs.agent.run_id`、`session.id` 和错误码。
 
 ### 6.3 标准属性
 
@@ -518,7 +522,15 @@ TRACE_CAPTURE_OUTPUTS
 TRACE_CAPTURE_PROMPTS
 TRACE_CAPTURE_TOOL_DEFINITIONS
 TRACE_CAPTURE_IMAGES
+TRACE_MAX_VALUE_CHARS
+TRACE_EXCLUDE_PATHS
 ```
+
+补充说明：
+
+- `TRACE_MAX_VALUE_CHARS` 控制单个 Trace 属性最大长度，超出部分截断；
+- `TRACE_EXCLUDE_PATHS` 是逗号分隔的路径前缀，默认排除 `/health` 和前端轮询 GET；
+- 签名 URL 的 `token`、`signature`、`X-Amz-*` 等查询参数必须在写入 Trace 前脱敏。
 
 生产环境建议：
 

@@ -5,6 +5,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.observability.attributes import HTTP_METHOD, HTTP_STATUS_CODE
 from app.observability.context import extract_trace_context
+from app.observability.filters import should_exclude_from_telemetry
 from app.observability.tracing import get_tracer, mark_span_ok, record_span_error
 
 
@@ -16,6 +17,9 @@ class TraceContextMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if should_exclude_from_telemetry(scope):
             await self.app(scope, receive, send)
             return
 
@@ -56,9 +60,7 @@ class TraceContextMiddleware:
                         trace.Status(trace.StatusCode.ERROR, "HTTP request failed")
                     )
                 status_recorded = True
-            if message.get("type") == "http.response.body" and not message.get(
-                "more_body", False
-            ):
+            if message.get("type") == "http.response.body" and not message.get("more_body", False):
                 response_completed = True
             await send(message)
 
@@ -72,9 +74,7 @@ class TraceContextMiddleware:
         else:
             if not status_recorded and not response_completed:
                 request_span.set_attribute(HTTP_STATUS_CODE, 500)
-                request_span.set_status(
-                    trace.Status(trace.StatusCode.ERROR, "HTTP request failed")
-                )
+                request_span.set_status(trace.Status(trace.StatusCode.ERROR, "HTTP request failed"))
         finally:
             if not span_is_valid:
                 request_span.end()

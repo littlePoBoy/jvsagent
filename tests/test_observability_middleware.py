@@ -49,6 +49,28 @@ async def test_trace_context_middleware_extracts_traceparent() -> None:
     assert exporter.get_finished_spans()[0].status.status_code == StatusCode.OK
 
 
+async def test_trace_context_middleware_skips_excluded_path() -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+
+    async def downstream(_scope, _receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(_message):
+        return None
+
+    scope = {"type": "http", "path": "/health", "method": "GET", "headers": []}
+    await TraceContextMiddleware(downstream)(scope, receive, send)
+
+    assert not exporter.get_finished_spans()
+
+
 async def test_trace_context_middleware_reuses_active_request_span() -> None:
     exporter = InMemorySpanExporter()
     provider = TracerProvider()

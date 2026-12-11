@@ -102,6 +102,21 @@ def test_agent_trace_records_output_and_redacted_error(
     assert span.events[0].attributes["exception.message"] == "api_key=[REDACTED] failed"
 
 
+def test_agent_trace_output_honors_trace_max_value_chars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "trace_capture_outputs", True)
+    monkeypatch.setattr(settings, "trace_max_value_chars", 20)
+    exporter = _exporter()
+
+    with agent_trace("jvs.test", _run_context(), tracer_name="tests") as run:
+        run.set_output("token=secret " + "x" * 100)
+
+    span = exporter.get_finished_spans()[0]
+    assert "secret" not in span.attributes[OUTPUT_VALUE]
+    assert "truncated" in span.attributes[OUTPUT_VALUE]
+
+
 def test_agent_trace_restores_stored_parent_context() -> None:
     exporter = _exporter()
     parent_context = restore_trace_context(

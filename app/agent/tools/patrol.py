@@ -9,7 +9,10 @@ from langchain_openai import ChatOpenAI
 from app.agent.tools._http import cloudsee_api_request, device_api_request
 from app.config import settings
 from app.observability.callbacks import ObservabilityCallbackHandler
+from app.observability.context import current_run_context
 from app.observability.prompt import prompt_metadata
+from app.observability.redaction import redact
+from app.observability.tracing import use_langchain_parent_span
 
 logger = logging.getLogger(__name__)
 
@@ -67,28 +70,35 @@ def create_snapshot_llm():
 def describe_snapshot(image_url: str) -> str:
     """让豆包视觉模型直接理解远程抓图 URL。"""
     llm = create_snapshot_llm()
-    response = llm.invoke(
-        [
-            HumanMessage(
-                content=[
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": image_url},
-                    },
-                    {
-                        "type": "text",
-                        "text": SNAPSHOT_DESCRIPTION_PROMPT,
-                    },
-                ]
-            )
-        ],
-        config={
-            "callbacks": [ObservabilityCallbackHandler()],
-            "metadata": {
-                **prompt_metadata(SNAPSHOT_DESCRIPTION_PROMPT, "snapshot-description"),
+    run_context = current_run_context()
+    metadata = {
+        **prompt_metadata(SNAPSHOT_DESCRIPTION_PROMPT, "snapshot-description"),
+    }
+    if run_context is not None:
+        metadata["session_id"] = run_context.conversation_id
+        metadata["run_id"] = run_context.run_id
+    with use_langchain_parent_span():
+        response = llm.invoke(
+            [
+                HumanMessage(
+                    content=[
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": image_url},
+                        },
+                        {
+                            "type": "text",
+                            "text": SNAPSHOT_DESCRIPTION_PROMPT,
+                        },
+                    ]
+                )
+            ],
+            config={
+                "callbacks": [ObservabilityCallbackHandler()],
+                "run_name": "snapshot-description",
+                "metadata": metadata,
             },
-        },
-    )
+        )
 
     content = response.content
     if isinstance(content, str):
@@ -141,7 +151,7 @@ def inspect_device_scene(device_sn: str, channel_id: int = 0) -> tuple[str, dict
         "设备抓图成功: device_sn=%s channel_id=%d image_url=%s",
         device_sn,
         channel_id,
-        image_url,
+        redact(image_url),
     )
     artifact = {
         "device_sn": device_sn,
