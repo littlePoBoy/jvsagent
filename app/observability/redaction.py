@@ -53,10 +53,12 @@ _SENSITIVE_ASSIGNMENT_KEYS = (
     r"access[_-]?token|api[_-]?key|app[_-]?secret|key[_-]?pair[_-]?id|"
     r"session[_-]?token|password|secret|signature|sign|token|sig|auth|policy|key"
 )
-# 键和值都可能带单/双引号，例如 token='...'、'api_key': "..."。
+# 键和值都可能带单/双引号。
+# - 带引号的值：遮蔽到明确分隔符或结尾，避免未闭合/异类引号漏出后续内容；
+# - 裸值：碰到空白/分隔符即停止，保留错误信息里的上下文。
 _ASSIGNMENT_PATTERN = re.compile(
     rf"(?i)([\"']?)\b({_SENSITIVE_ASSIGNMENT_KEYS})\1(\s*[:=]\s*)"
-    rf"(?:\"([^\"]*)\"|'([^']*)'|([^\s,;&]+))"
+    rf"(?:([\"'])(?:(?!\4)[\s\S])*\4[^,;&\n}}\]]*|[\"'][^,;&\n}}\]]*|[^\s,;&\n}}\]]+)"
 )
 
 
@@ -83,13 +85,7 @@ def _is_sensitive_query_key(key: str) -> bool:
 
 def _redact_assignment(match: re.Match[str]) -> str:
     quote = match.group(1)
-    if match.group(4) is not None:
-        replacement = f'"{REDACTED}"'
-    elif match.group(5) is not None:
-        replacement = f"'{REDACTED}'"
-    else:
-        replacement = REDACTED
-    return f"{quote}{match.group(2)}{quote}{match.group(3)}{replacement}"
+    return f"{quote}{match.group(2)}{quote}{match.group(3)}{REDACTED}"
 
 
 def _redact_text_patterns(value: str) -> str:

@@ -31,6 +31,7 @@ from app.api.schemas import (
     DeviceListResponse,
     KnowledgeUploadResponse,
 )
+from app.config import settings
 from app.memory.conversation import conversation_store
 from app.observability.attributes import (
     JVS_APPROVAL_ID,
@@ -48,6 +49,12 @@ from app.rag.retriever import ingest_documents
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/version")
+async def get_version():
+    """返回当前部署版本（受登录保护）。"""
+    return {"version": settings.git_commit}
 
 
 def new_run_config(conversation_id: str | None = None, run_id: str | None = None) -> dict:
