@@ -19,6 +19,7 @@ from app.observability.attributes import (
     SPAN_KIND_CHAIN,
     SPAN_KIND_EMBEDDING,
     SPAN_KIND_RETRIEVER,
+    set_current_run_attributes,
 )
 from app.observability.redaction import redact
 from app.observability.tracing import (
@@ -129,6 +130,7 @@ class DoubaoEmbeddings(Embeddings):
             context=langchain_parent_context(),
         ) as span:
             span.set_attribute("openinference.span.kind", SPAN_KIND_EMBEDDING)
+            set_current_run_attributes(span)
             span.set_attribute(EMBEDDING_MODEL_NAME_ATTR, self._model)
             span.set_attribute("embedding.text_count", total)
             span.set_attribute(JVS_USAGE_AVAILABLE, False)
@@ -221,6 +223,7 @@ def ingest_documents(source_dir: str = "knowledge") -> int:
     tracer = get_tracer("jvs.rag")
     with tracer.start_as_current_span("jvs.rag.ingest") as span:
         span.set_attribute("openinference.span.kind", SPAN_KIND_CHAIN)
+        set_current_run_attributes(span)
         span.set_attribute("jvs.rag.source_dir", source_dir)
         logger.info("开始导入知识库: source_dir=%s", source_dir)
         docs = load_documents(source_dir)
@@ -273,6 +276,7 @@ def get_retriever_tool():
             context=langchain_parent_context(),
         ) as span:
             span.set_attribute("openinference.span.kind", SPAN_KIND_RETRIEVER)
+            set_current_run_attributes(span)
             span.set_attribute(INPUT_VALUE, str(redact(query)))
             span.set_attribute(INPUT_MIME_TYPE, "text/plain")
             logger.info("检索知识库: query=%s", redact(query[:80]))
@@ -280,7 +284,7 @@ def get_retriever_tool():
             try:
                 results = store.similarity_search(query, k=3)
             except Exception as exc:
-                record_span_error(span, exc, error_code="RAG_SEARCH_FAILED")
+                record_span_error(span, exc, error_code="KNOWLEDGE_BASE_UNAVAILABLE")
                 raise
             span.set_attribute("retrieval.document_count", len(results))
             if not results:

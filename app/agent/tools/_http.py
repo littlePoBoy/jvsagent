@@ -16,9 +16,10 @@ from app.observability.attributes import (
     SPAN_KIND_TOOL,
     TOOL_NAME,
     TOOL_PARAMETERS,
+    set_current_run_attributes,
     set_span_kind,
 )
-from app.observability.redaction import redact
+from app.observability.redaction import redact, truncate_for_trace
 from app.observability.tracing import (
     get_tracer,
     langchain_parent_context,
@@ -104,6 +105,7 @@ def cloudsee_api_request(path: str, json: dict | None = None) -> dict:
         context=langchain_parent_context(),
     )
     set_span_kind(span, SPAN_KIND_TOOL)
+    set_current_run_attributes(span)
     span.set_attribute(TOOL_NAME, "cloudsee_api_request")
     span.set_attribute(
         TOOL_PARAMETERS,
@@ -119,7 +121,7 @@ def cloudsee_api_request(path: str, json: dict | None = None) -> dict:
             logger.info("慧视云 API 响应: POST %s status=%s", redact(url), resp.status_code)
             resp.raise_for_status()
             result = resp.json()
-            span.set_attribute(OUTPUT_VALUE, str(redact(result)))
+            span.set_attribute(OUTPUT_VALUE, truncate_for_trace(result))
             span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
             mark_span_ok(span)
             return result
@@ -172,6 +174,7 @@ def device_api_request(
         context=langchain_parent_context(),
     )
     set_span_kind(span, SPAN_KIND_TOOL)
+    set_current_run_attributes(span)
     span.set_attribute(TOOL_NAME, "device_api_request")
     span.set_attribute(
         TOOL_PARAMETERS,
@@ -187,7 +190,7 @@ def device_api_request(
             logger.info("设备 API 响应: %s %s status=%s", method, redact(url), resp.status_code)
             resp.raise_for_status()
             result = resp.json()
-            span.set_attribute(OUTPUT_VALUE, str(redact(result)))
+            span.set_attribute(OUTPUT_VALUE, truncate_for_trace(result))
             span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
             mark_span_ok(span)
             return result

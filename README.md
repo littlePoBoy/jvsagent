@@ -84,6 +84,7 @@ nano .env   # 或用你喜欢的编辑器
 | `DOUBAO_API_KEY` | 是（对话） | 豆包/OpenAI 兼容模型 API Key | `your-api-key-here` |
 | `DOUBAO_BASE_URL` | 否 | 模型 API 地址 | `https://ark.cn-beijing.volces.com/api/v3` |
 | `DOUBAO_MODEL` | 否 | 对话模型名称 | `doubao-seed-2-1-lite-260915` |
+| `MODEL_PROVIDER` | 否 | 模型供应商，写入 Trace 的 provider 字段 | `volcengine` |
 | `MILVUS_URI` | RAG 使用时 | Milvus 服务地址 | `http://localhost:19530` |
 | `MILVUS_DB` | 否 | Milvus 数据库名，留空使用默认库 | `zfx` |
 | `MILVUS_COLLECTION` | RAG 使用时 | Milvus collection 名称 | `knowledge_base` |
@@ -102,6 +103,8 @@ nano .env   # 或用你喜欢的编辑器
 | `ACCESS_PASSWORD` | 是（公网部署） | 进入页面前需要输入的访问密码；留空则关闭登录校验 | 随机强密码 |
 | `SESSION_SECRET` | 建议 | 登录 Cookie 的签名密钥；留空时由 `ACCESS_PASSWORD` 派生 | 随机长字符串 |
 | `LOG_LEVEL` | 否 | 日志级别 | `DEBUG`、`INFO`、`WARNING`、`ERROR` |
+| `TRACE_MAX_VALUE_CHARS` | 否 | 单个 Trace 属性最大字符数 | `8000` |
+| `TRACE_EXCLUDE_PATHS` | 否 | 逗号分隔的路径前缀；GET 请求不进入 Trace | `/health,/api/v1/scheduled-tasks` |
 <!-- /AUTO-GENERATED -->
 
 > **什么是 .env 文件？**

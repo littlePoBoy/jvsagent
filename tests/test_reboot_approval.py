@@ -39,7 +39,7 @@ class ApprovalStreamAgent:
                 "messages",
                 (
                     AIMessageChunk(content="已下发"),
-                    {"langgraph_node": "agent"},
+                    {"langgraph_node": "decide_next_step"},
                 ),
             )
             return
@@ -84,9 +84,7 @@ def test_chat_stream_emits_approval_and_resume_decision():
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     configure_tracing_for_tests(provider)
     approval_store.clear()
-    conversation_store._conversations["conversation-reboot"] = Conversation(
-        "conversation-reboot"
-    )
+    conversation_store._conversations["conversation-reboot"] = Conversation("conversation-reboot")
     try:
         with patch("app.api.routes.get_agent", return_value=ApprovalStreamAgent()):
             with TestClient(app) as client:
@@ -111,15 +109,33 @@ def test_chat_stream_emits_approval_and_resume_decision():
                 )
 
                 decision_events = parse_sse_events(decision.text)
-                assert ("tool_complete", {
-                    "conversation_id": "conversation-reboot",
-                    "tool_name": "reboot_device",
-                    "tool_call_id": "call-reboot",
-                    "content": "设备 camera-001 的重启指令已下发。",
-                }) in decision_events
+                assert (
+                    "tool_complete",
+                    {
+                        "conversation_id": "conversation-reboot",
+                        "tool_name": "reboot_device",
+                        "tool_call_id": "call-reboot",
+                        "content": "设备 camera-001 的重启指令已下发。",
+                    },
+                ) in decision_events
                 assert decision_events[-1][0] == "done"
                 assert decision_events[-1][1]["reply"] == "已下发"
                 assert approval_store.get(str(approval_id)).status == "completed"
+
+                approval_spans = [
+                    span
+                    for span in exporter.get_finished_spans()
+                    if span.attributes.get("jvs.approval.id") == approval_id
+                ]
+                assert any(
+                    span.name == "jvs.approval.required"
+                    and span.attributes.get("openinference.span.kind") == "GUARDRAIL"
+                    for span in approval_spans
+                )
+                assert all(
+                    span.attributes.get("session.id") == "conversation-reboot"
+                    for span in approval_spans
+                )
 
                 duplicate = client.post(
                     f"/api/v1/approvals/{approval_id}/decision",
@@ -128,12 +144,8 @@ def test_chat_stream_emits_approval_and_resume_decision():
                 assert duplicate.status_code == 409
 
                 spans = exporter.get_finished_spans()
-                required_span = next(
-                    span for span in spans if span.name == "jvs.approval.required"
-                )
-                decision_spans = [
-                    span for span in spans if span.name == "jvs.approval.decision"
-                ]
+                required_span = next(span for span in spans if span.name == "jvs.approval.required")
+                decision_spans = [span for span in spans if span.name == "jvs.approval.decision"]
                 assert required_span.status.status_code == StatusCode.OK
                 assert [span.status.status_code for span in decision_spans] == [
                     StatusCode.OK,

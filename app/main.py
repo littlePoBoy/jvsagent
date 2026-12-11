@@ -14,6 +14,7 @@ from app.auth import AuthMiddleware
 from app.auth import router as auth_router
 from app.config import settings
 from app.logging import setup_logging
+from app.observability.filters import should_exclude_from_telemetry
 from app.observability.middleware import TraceContextMiddleware
 from app.observability.tracing import init_tracing, shutdown_tracing
 from app.scheduling.service import scheduled_task_scheduler
@@ -38,6 +39,12 @@ app = FastAPI(
     description="智能设备管理 Agent API",
     version="0.1.0",
     lifespan=lifespan,
+    telemetry={
+        # 关闭 fastapi.endpoint / fastapi.dependencies 等内部 Span，只保留请求级 Span。
+        "operation_spans": False,
+        # 健康检查和前端轮询不进入 Trace，避免把业务 Trace 淹没。
+        "exclude": should_exclude_from_telemetry,
+    },
 )
 
 app.add_middleware(TraceContextMiddleware)

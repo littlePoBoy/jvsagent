@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     doubao_api_key: str = ""
     doubao_base_url: str = "https://ark.cn-beijing.volces.com/api/v3"
     doubao_model: str = "doubao-seed-evolving"
+    model_provider: str = "volcengine"
 
     # Milvus
     milvus_uri: str = "http://localhost:19530"
@@ -73,6 +74,11 @@ class Settings(BaseSettings):
     trace_capture_prompts: bool = False
     trace_capture_tool_definitions: bool = False
     trace_capture_images: bool = False
+    trace_max_value_chars: int = Field(default=8000, ge=1000)
+    # 逗号分隔的路径前缀；健康检查和前端轮询默认不进入 Trace。
+    trace_exclude_paths: str = (
+        "/health,/api/v1/auth/status,/api/v1/scheduled-tasks,/api/v1/messages,/api/v1/conversations"
+    )
 
     model_config = {
         "env_file": ".env",

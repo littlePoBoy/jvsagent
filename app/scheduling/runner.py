@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from apscheduler.triggers.cron import CronTrigger
 from langchain_core.messages import HumanMessage
+from opentelemetry.context import Context
 
 from app.agent.graph import get_scheduled_agent
 from app.observability.callbacks import ObservabilityCallbackHandler
@@ -63,6 +64,9 @@ async def run_scheduled_task(
             "jvs.scheduled_task",
             run_context,
             tracer_name="jvs.scheduling",
+            # 定时任务可能是 HTTP “立即执行”触发的，但业务上应独立成 Trace，
+            # 避免父 HTTP Span 先结束导致耗时倒挂。
+            parent_context=Context(),
             input_value=task.instructions,
             error_code="SCHEDULED_TASK_FAILED",
         ) as task_trace:
@@ -72,7 +76,11 @@ async def run_scheduled_task(
                 config={
                     "configurable": {"thread_id": thread_id},
                     "callbacks": [ObservabilityCallbackHandler()],
-                    "metadata": {"run_id": run_id, "task_id": task_id},
+                    "metadata": {
+                        "run_id": run_id,
+                        "session_id": f"scheduled-task-{task_id}",
+                        "task_id": task_id,
+                    },
                 },
             )
             messages = result.get("messages", [])

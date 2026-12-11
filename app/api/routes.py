@@ -34,6 +34,8 @@ from app.api.schemas import (
 from app.memory.conversation import conversation_store
 from app.observability.attributes import (
     JVS_APPROVAL_ID,
+    JVS_RUN_ID,
+    SESSION_ID,
     SPAN_KIND_GUARDRAIL,
     set_span_kind,
 )
@@ -48,11 +50,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def new_run_config() -> dict:
+def new_run_config(conversation_id: str | None = None, run_id: str | None = None) -> dict:
     """为每次 Agent 运行创建独立的 LangGraph thread_id。"""
+    metadata: dict[str, str] = {}
+    if conversation_id:
+        metadata["session_id"] = conversation_id
+    if run_id:
+        metadata["run_id"] = run_id
     return {
         "configurable": {"thread_id": str(uuid4())},
         "callbacks": [ObservabilityCallbackHandler()],
+        "metadata": metadata,
     }
 
 
@@ -134,7 +142,7 @@ async def chat(request: Request, response: Response, body: ChatRequest):
     """发送消息给 Agent，返回回复。"""
     conv = conversation_store.get_or_create(body.conversation_id)
     run_id = str(uuid4())
-    run_config = new_run_config()
+    run_config = new_run_config(conv.id, run_id)
     thread_id = str(run_config["configurable"]["thread_id"])
     run_context = RunContext(
         run_id=run_id,
@@ -228,10 +236,11 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
     conversation_store.add_message(conv.id, "user", body.message)
     history = conversation_store.get_langchain_messages(conv.id)
     agent = get_agent()
-    run_config = new_run_config()
+    run_id = str(uuid4())
+    run_config = new_run_config(conv.id, run_id)
     thread_id = str(run_config["configurable"]["thread_id"])
     run_context = RunContext(
-        run_id=str(uuid4()),
+        run_id=run_id,
         conversation_id=conv.id,
         thread_id=thread_id,
         trigger="interactive",
@@ -261,7 +270,13 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                         "device_context": conv.device_context,
                     },
                     conversation_id=conv.id,
-                    config={**run_config, "metadata": {"run_id": run_context.run_id}},
+                    config={
+                        **run_config,
+                        "metadata": {
+                            **(run_config.get("metadata") or {}),
+                            "run_id": run_context.run_id,
+                        },
+                    },
                 )
                 async for raw_event in stream:
                     if await request.is_disconnected():
@@ -357,6 +372,9 @@ async def decide_approval(
     approval_span.set_attribute("jvs.approval.decision", body.decision)
     try:
         record = approval_store.decide(approval_id, body.decision, body.device_sn)
+        approval_span.set_attribute(SESSION_ID, record.conversation_id)
+        if record.run_id:
+            approval_span.set_attribute(JVS_RUN_ID, record.run_id)
         approval_span.set_attribute("jvs.approval.status", "executing")
         mark_span_ok(approval_span)
     except ApprovalStateError as exc:
@@ -373,10 +391,14 @@ async def decide_approval(
     )
 
     agent = get_agent()
-    run_config = {"configurable": {"thread_id": record.thread_id}}
-    resume = Command(
-        resume={"approved": body.decision == "approve"}
-    )
+    run_config = {
+        "configurable": {"thread_id": record.thread_id},
+        "metadata": {
+            "session_id": record.conversation_id,
+            "run_id": record.run_id,
+        },
+    }
+    resume = Command(resume={"approved": body.decision == "approve"})
     parent_context = restore_trace_context(record.trace_id, record.root_span_id)
     run_context = RunContext(
         run_id=record.run_id or str(uuid4()),
@@ -406,7 +428,13 @@ async def decide_approval(
                     agent,
                     resume,
                     conversation_id=record.conversation_id,
-                    config={**run_config, "metadata": {"run_id": run_context.run_id}},
+                    config={
+                        **run_config,
+                        "metadata": {
+                            **(run_config.get("metadata") or {}),
+                            "run_id": run_context.run_id,
+                        },
+                    },
                 )
                 async for raw_event in stream:
                     if raw_event["event"] == "text":

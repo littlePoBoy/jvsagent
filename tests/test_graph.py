@@ -16,6 +16,7 @@ from app.agent.graph import (
     stream_llm_response,
     trace_sensitive_tool_call,
 )
+from app.config import settings
 from app.observability.tracing import configure_tracing_for_tests
 
 
@@ -191,3 +192,14 @@ def test_sensitive_tool_span_marks_success():
     span = exporter.get_finished_spans()[0]
     assert span.name == "tool.reboot_device"
     assert span.status.status_code == StatusCode.OK
+
+
+def test_graph_decision_node_is_not_named_agent(monkeypatch: pytest.MonkeyPatch):
+    from app.agent.graph import build_graph
+
+    monkeypatch.setattr(settings, "doubao_api_key", "test-key")
+    graph = build_graph()
+    node_names = set(graph.get_graph().nodes)
+
+    assert "decide_next_step" in node_names
+    assert "agent" not in node_names

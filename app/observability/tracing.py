@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from openinference.instrumentation import TraceConfig
@@ -109,6 +111,26 @@ def langchain_parent_context():
         return trace.set_span_in_context(span) if span is not None else None
     except Exception:
         return None
+
+
+@contextmanager
+def use_langchain_parent_span() -> Iterator[None]:
+    """让工具内部再发起的 LLM 调用挂到当前 LangChain Tool Span 下。
+
+    LangChain 的同步 LLM 调用可能运行在独立执行上下文里，自动插桩只会
+    捕获到请求级根 Span。这里显式切到 ``langchain_parent_context()`` 返回
+    的工具 Span，避免视觉模型等嵌套调用“漂”到根节点。
+    """
+    parent_context = langchain_parent_context()
+    if parent_context is None:
+        yield
+        return
+    parent_span = trace.get_current_span(parent_context)
+    if not parent_span.get_span_context().is_valid:
+        yield
+        return
+    with trace.use_span(parent_span, end_on_exit=False):
+        yield
 
 
 def shutdown_tracing(timeout_millis: int = 5_000) -> None:

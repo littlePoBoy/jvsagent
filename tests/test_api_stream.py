@@ -19,13 +19,13 @@ class FakeStreamingAgent:
             "messages",
             (
                 AIMessageChunk(content="正在"),
-                {"langgraph_node": "agent"},
+                {"langgraph_node": "decide_next_step"},
             ),
         )
         yield (
             "updates",
             {
-                "agent": {
+                "decide_next_step": {
                     "messages": [
                         AIMessage(
                             content="",
@@ -63,7 +63,7 @@ class FakeStreamingAgent:
             "messages",
             (
                 AIMessageChunk(content="完成"),
-                {"langgraph_node": "agent"},
+                {"langgraph_node": "decide_next_step"},
             ),
         )
 
@@ -75,7 +75,7 @@ class FailingStreamingAgent:
         yield (
             "updates",
             {
-                "agent": {
+                "decide_next_step": {
                     "messages": [
                         AIMessage(
                             content="",
@@ -106,7 +106,7 @@ class DisconnectableStreamingAgent:
                 "messages",
                 (
                     AIMessageChunk(content="正在"),
-                    {"langgraph_node": "agent"},
+                    {"langgraph_node": "decide_next_step"},
                 ),
             )
         finally:

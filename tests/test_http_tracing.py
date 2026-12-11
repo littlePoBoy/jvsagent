@@ -39,3 +39,40 @@ def test_cloudsee_success_span_marks_ok():
     span = exporter.get_finished_spans()[0]
     assert span.name == "cloudsee.get_list"
     assert span.status.status_code == StatusCode.OK
+
+
+def test_cloudsee_span_redacts_signed_url_in_output():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    response = MagicMock()
+    response.status_code = 200
+    response.json.return_value = {
+        "code": 1000,
+        "data": {
+            "url": (
+                "https://bucket.example.com/a.jpg?X-Amz-Credential=AKLTODUz"
+                "&X-Amz-Signature=abcdef123456&channel=1"
+            )
+        },
+    }
+
+    with (
+        patch(
+            "app.agent.tools._http._token_manager.get_token",
+            return_value="test-token",
+        ),
+        patch("app.agent.tools._http.httpx.Client") as client_cls,
+    ):
+        client_cls.return_value.__enter__.return_value.post.return_value = response
+        cloudsee_api_request(
+            "/v1/api/device/control_stream_snapshot",
+            json={"deviceSn": "camera-001"},
+        )
+
+    span = exporter.get_finished_spans()[0]
+    output = span.attributes["output.value"]
+    assert "AKLTODUz" not in output
+    assert "abcdef123456" not in output
+    assert "channel=1" in output

@@ -13,23 +13,31 @@ from app.config import settings
 from app.observability.attributes import (
     INPUT_MIME_TYPE,
     INPUT_VALUE,
+    JVS_ERROR_CODE,
     JVS_MODEL_PROVIDER,
     JVS_PROMPT_HASH,
     JVS_PROMPT_ID,
     JVS_PROMPT_VERSION,
+    JVS_RUN_ID,
+    JVS_TASK_ID,
+    JVS_THREAD_ID,
     JVS_TOOL_CALL_ID,
+    JVS_TRIGGER,
     JVS_USAGE_AVAILABLE,
     LLM_MODEL_NAME,
-    LLM_PROVIDER,
     LLM_TOKEN_COUNT_COMPLETION,
     LLM_TOKEN_COUNT_PROMPT,
     LLM_TOKEN_COUNT_TOTAL,
     OUTPUT_MIME_TYPE,
     OUTPUT_VALUE,
+    SESSION_ID,
     TOOL_NAME,
     TOOL_PARAMETERS,
+    USER_ID,
 )
-from app.observability.redaction import redact
+from app.observability.context import current_run_context
+from app.observability.errors import classify_error_or
+from app.observability.redaction import redact, truncate_for_trace
 from app.observability.tracing import record_span_error
 from app.observability.usage import extract_token_usage
 
@@ -63,6 +71,34 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
                 span.set_attribute(name, value)
 
     @staticmethod
+    def _run_attributes(metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        """从当前 RunContext 和 LangChain metadata 提取统一业务属性。"""
+        context = current_run_context()
+        attributes: dict[str, Any] = {}
+        if context is not None:
+            attributes.update(
+                {
+                    JVS_RUN_ID: context.run_id,
+                    SESSION_ID: context.conversation_id,
+                    USER_ID: context.user_id,
+                    JVS_TRIGGER: context.trigger,
+                    JVS_THREAD_ID: context.thread_id,
+                }
+            )
+            if context.task_id:
+                attributes[JVS_TASK_ID] = context.task_id
+        # metadata 优先级更高：嵌套调用可能在另一个 context 中执行。
+        for source_key, target_key in (
+            ("run_id", JVS_RUN_ID),
+            ("session_id", SESSION_ID),
+            ("thread_id", JVS_THREAD_ID),
+            ("task_id", JVS_TASK_ID),
+        ):
+            if metadata and metadata.get(source_key):
+                attributes[target_key] = str(metadata[source_key])
+        return attributes
+
+    @staticmethod
     def _model_name(serialized: dict[str, Any], kwargs: dict[str, Any]) -> str:
         invocation_params = kwargs.get("invocation_params", {})
         return str(
@@ -87,9 +123,13 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
         model_name = self._model_name(serialized, kwargs)
         attributes: dict[str, Any] = {
             LLM_MODEL_NAME: model_name,
-            LLM_PROVIDER: "doubao",
-            JVS_MODEL_PROVIDER: "doubao",
+            # llm.provider 由 OpenInference 按 API 协议写入（如 openai）；
+            # 厂商维度单独放在 jvs.model.provider，避免两者语义混用。
+            JVS_MODEL_PROVIDER: settings.model_provider,
+            # 先写 false；on_llm_end 拿到真实 usage 后再覆盖。
+            JVS_USAGE_AVAILABLE: False,
         }
+        attributes.update(self._run_attributes(metadata))
         if settings.trace_capture_prompts:
             attributes[INPUT_VALUE] = str(redact("\n".join(prompts)))
             attributes[INPUT_MIME_TYPE] = "text/plain"
@@ -123,7 +163,7 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
                 for generation in generation_list
                 if getattr(generation, "message", None) is not None
             )
-            attributes[OUTPUT_VALUE] = str(redact(output))
+            attributes[OUTPUT_VALUE] = truncate_for_trace(output, settings.trace_max_value_chars)
             attributes[OUTPUT_MIME_TYPE] = "text/plain"
         self._set(run_id, **attributes)
 
@@ -138,7 +178,9 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
     ) -> Any:
         span = self._span(run_id)
         if span is not None:
-            record_span_error(span, error)
+            code = classify_error_or(error, "LLM_EXECUTION_FAILED")
+            span.set_attribute(JVS_ERROR_CODE, code)
+            record_span_error(span, error, error_code=code)
         self._pending.pop(run_id, None)
 
     def on_tool_start(
@@ -166,6 +208,7 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
                 TOOL_NAME: tool_name,
                 TOOL_PARAMETERS: json.dumps(redact(tool_inputs), ensure_ascii=False),
                 JVS_TOOL_CALL_ID: str(tool_call_id) if tool_call_id else None,
+                **self._run_attributes(metadata),
             },
         )
 
@@ -180,7 +223,11 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
         self._set(
             run_id,
             **{
-                OUTPUT_VALUE: str(redact(output)) if settings.trace_capture_outputs else None,
+                OUTPUT_VALUE: (
+                    truncate_for_trace(output, settings.trace_max_value_chars)
+                    if settings.trace_capture_outputs
+                    else None
+                ),
                 OUTPUT_MIME_TYPE: "text/plain" if settings.trace_capture_outputs else None,
             },
         )
@@ -195,7 +242,9 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
     ) -> Any:
         span = self._span(run_id)
         if span is not None:
-            record_span_error(span, error)
+            code = classify_error_or(error, "TOOL_EXECUTION_FAILED")
+            span.set_attribute(JVS_ERROR_CODE, code)
+            record_span_error(span, error, error_code=code)
         self._pending.pop(run_id, None)
 
     def on_retriever_start(
@@ -214,6 +263,7 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
             **{
                 INPUT_VALUE: str(redact(query)),
                 INPUT_MIME_TYPE: "text/plain",
+                **self._run_attributes(metadata),
             },
         )
 
@@ -250,5 +300,7 @@ class ObservabilityCallbackHandler(BaseCallbackHandler):
     ) -> Any:
         span = self._span(run_id)
         if span is not None:
-            record_span_error(span, error)
+            code = classify_error_or(error, "KNOWLEDGE_BASE_UNAVAILABLE")
+            span.set_attribute(JVS_ERROR_CODE, code)
+            record_span_error(span, error, error_code=code)
         self._pending.pop(run_id, None)

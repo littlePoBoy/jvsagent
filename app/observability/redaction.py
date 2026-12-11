@@ -18,8 +18,29 @@ _SENSITIVE_KEY_PARTS = (
     "token",
     "x_token",
 )
-_SENSITIVE_QUERY_KEYS = {"access_token", "api_key", "auth", "key", "signature", "sign", "token"}
+# 查询参数名统一按小写、连字符形式比较。
+_SENSITIVE_QUERY_KEYS = {
+    "access_token",
+    "api_key",
+    "auth",
+    "key",
+    "key-pair-id",
+    "policy",
+    "sessiontoken",
+    "sign",
+    "signature",
+    "sig",
+    "token",
+    "x-amz-credential",
+    "x-amz-security-token",
+    "x-amz-signature",
+    "x-goog-credential",
+    "x-goog-signature",
+}
+_SENSITIVE_QUERY_PREFIXES = ("x-amz-", "x-goog-")
 _HASHED_URL_KEY_PARTS = ("image_url", "play_url", "snapshot_url", "stream_url", "wss_url")
+_URL_SCHEMES = {"http", "https", "ws", "wss"}
+_URL_PATTERN = re.compile(r"(?i)\b(?:https?|wss?)://[^\s'\"<>]+")
 _BEARER_PATTERN = re.compile(r"(?i)(bearer\s+)[a-z0-9._~+/-]+=*")
 _JWT_PATTERN = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
 _PHONE_PATTERN = re.compile(r"\b1[3-9]\d{9}\b")
@@ -39,7 +60,20 @@ def _is_hashed_url_key(key: str) -> bool:
     return any(part in normalized for part in _HASHED_URL_KEY_PARTS)
 
 
+def _is_sensitive_query_key(key: str) -> bool:
+    normalized = key.lower().replace("_", "-")
+    if normalized in _SENSITIVE_QUERY_KEYS:
+        return True
+    if normalized.startswith(_SENSITIVE_QUERY_PREFIXES):
+        return any(
+            part in normalized for part in ("credential", "signature", "security-token", "token")
+        )
+    return False
+
+
 def _redact_text(value: str) -> str:
+    # 字符串里常出现 str(dict) / JSON 片段，先找出其中的完整 URL，再处理普通文本规则。
+    value = _URL_PATTERN.sub(lambda match: _redact_url(match.group(0)), value)
     value = _BEARER_PATTERN.sub(lambda match: f"{match.group(1)}{REDACTED}", value)
     value = _JWT_PATTERN.sub(REDACTED, value)
     value = _ASSIGNMENT_PATTERN.sub(
@@ -55,16 +89,17 @@ def _redact_text(value: str) -> str:
 
 
 def _redact_url(value: str) -> str:
-    if not value.startswith(("http://", "https://")):
-        return _redact_text(value)
     try:
         parts = urlsplit(value)
     except ValueError:
-        return _redact_text(value)
+        return value
+    if parts.scheme.lower() not in _URL_SCHEMES:
+        return value
     query = [
-        (key, REDACTED if key.lower() in _SENSITIVE_QUERY_KEYS else val)
+        (key, REDACTED if _is_sensitive_query_key(key) else val)
         for key, val in parse_qsl(parts.query, keep_blank_values=True)
     ]
+    # 不保留 fragment，避免 token 放在 # 后面绕过查询参数脱敏。
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
@@ -92,7 +127,9 @@ def redact(value: Any) -> Any:
     if isinstance(value, (list, tuple, set)):
         return [redact(item) for item in value]
     if isinstance(value, str):
-        return _redact_url(value)
+        if value.lower().startswith(tuple(f"{scheme}://" for scheme in _URL_SCHEMES)):
+            return _redact_url(value)
+        return _redact_text(value)
     if is_dataclass(value) and not isinstance(value, type):
         return redact(asdict(value))
     if hasattr(value, "model_dump"):
@@ -100,3 +137,11 @@ def redact(value: Any) -> Any:
     if hasattr(value, "dict"):
         return redact(value.dict())
     return value
+
+
+def truncate_for_trace(value: Any, max_chars: int = 8000) -> str:
+    """脱敏并限制写入 Trace 的字符串长度，避免大响应体拖垮存储。"""
+    text = str(redact(value))
+    if len(text) <= max_chars:
+        return text
+    return f"{text[:max_chars]}...[truncated {len(text) - max_chars} chars]"

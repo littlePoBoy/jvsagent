@@ -23,7 +23,7 @@ class FakeStreamAgent:
             "messages",
             (
                 AIMessage(content="设备状态正常。"),
-                {"langgraph_node": "agent"},
+                {"langgraph_node": "decide_next_step"},
             ),
         )
 
@@ -133,3 +133,16 @@ def test_stream_chat_http_span_continues_traceparent_and_parents_agent_span():
     assert http_span.parent.span_id == int(parent_span_id, 16)
     assert agent_span.context.trace_id == http_span.context.trace_id
     assert agent_span.parent.span_id == http_span.context.span_id
+
+
+def test_health_endpoint_is_not_exported():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+
+    with TestClient(app) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    assert not [span for span in exporter.get_finished_spans() if "health" in span.name]
