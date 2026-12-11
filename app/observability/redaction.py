@@ -56,7 +56,7 @@ _SENSITIVE_ASSIGNMENT_KEYS = (
 # 键和值都可能带单/双引号，例如 token='...'、'api_key': "..."。
 _ASSIGNMENT_PATTERN = re.compile(
     rf"(?i)([\"']?)\b({_SENSITIVE_ASSIGNMENT_KEYS})\1(\s*[:=]\s*)"
-    rf"(?:\"([^\"]*)\"|'([^']*)'|([^\s,;&\"']+))"
+    rf"(?:\"([^\"]*)\"|'([^']*)'|([^\s,;&]+))"
 )
 
 

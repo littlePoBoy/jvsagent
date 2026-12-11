@@ -74,6 +74,8 @@ def test_redact_masks_quoted_assignment_values():
     samples = [
         "token='single-quoted-secret'",
         "token='secret with spaces'",
+        "password=P@ss'w0rd",
+        "token='unclosed-secret",
         'password="double-quoted-secret"',
         "'api_key': 'dict-single-secret'",
         '{"session_token": "json-secret", "channel": 1}',
@@ -83,6 +85,8 @@ def test_redact_masks_quoted_assignment_values():
         result = redact(sample)
         assert "single-quoted-secret" not in result
         assert "secret with spaces" not in result
+        assert "P@ss'w0rd" not in result
+        assert "unclosed-secret" not in result
         assert "double-quoted-secret" not in result
         assert "dict-single-secret" not in result
         assert "json-secret" not in result
