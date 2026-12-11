@@ -92,6 +92,27 @@ def test_redact_masks_quoted_assignment_values():
         assert "json-secret" not in result
 
 
+def test_redact_masks_quoted_values_followed_by_text():
+    samples = [
+        'password="my secret pass" attempt=2',
+        'login(password="My P@ss word")',
+        'login(password="Rex\'s toy, ball")',
+    ]
+
+    for sample in samples:
+        result = redact(sample)
+        assert "secret pass" not in result
+        assert "P@ss word" not in result
+        assert "Rex's toy, ball" not in result
+
+
+def test_redact_does_not_pair_unclosed_quote_with_next_assignment():
+    result = redact("request: token='hacked password='realpass'")
+
+    assert "hacked" not in result
+    assert "realpass" not in result
+
+
 def test_redact_handles_nested_url_values():
     result = redact(
         {"data": {"url": "https://bucket.example.com/a.jpg?X-Amz-Signature=abcdef123456"}}
