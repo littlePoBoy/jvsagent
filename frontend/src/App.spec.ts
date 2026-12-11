@@ -546,3 +546,30 @@ describe('定时任务', () => {
     app.unmount()
   })
 })
+
+describe('服务版本', () => {
+  it('在服务状态旁展示当前 commit id', async () => {
+    const commit = '7bb41ffa40298e32234b2eef297f7b1ed950efa0'
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'ok', version: commit }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(App)
+    app.mount(root)
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('.connection .commit-id')?.textContent).toContain('7bb41ff')
+    })
+    expect(root.querySelector('.connection .commit-id')?.getAttribute('title')).toBe(commit)
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/version'),
+      expect.objectContaining({ credentials: 'include' }),
+    )
+    app.unmount()
+  })
+})

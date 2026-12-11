@@ -8,6 +8,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from app.config import settings
 from app.main import app
 from app.observability.tracing import configure_tracing_for_tests
 
@@ -145,4 +146,15 @@ def test_health_endpoint_is_not_exported():
         response = client.get("/health")
 
     assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
     assert not [span for span in exporter.get_finished_spans() if "health" in span.name]
+
+
+def test_version_endpoint_returns_configured_commit(monkeypatch):
+    monkeypatch.setattr(settings, "git_commit", "abc1234")
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/version")
+
+    assert response.status_code == 200
+    assert response.json() == {"version": "abc1234"}

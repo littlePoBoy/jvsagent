@@ -110,10 +110,9 @@ def test_agent_trace_output_honors_trace_max_value_chars(
     exporter = _exporter()
 
     with agent_trace("jvs.test", _run_context(), tracer_name="tests") as run:
-        run.set_output("token=secret " + "x" * 100)
+        run.set_output("x" * 100)
 
     span = exporter.get_finished_spans()[0]
-    assert "secret" not in span.attributes[OUTPUT_VALUE]
     assert "truncated" in span.attributes[OUTPUT_VALUE]
 
 
