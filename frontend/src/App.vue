@@ -92,6 +92,11 @@
                 <p class="connection" :class="{ active: !isStreaming }">
                     <span></span>
                     {{ isStreaming ? "Agent 处理中" : "服务已连接" }}
+                    <small
+                        v-if="shortCommitId"
+                        class="commit-id"
+                        :title="commitId"
+                    >#{{ shortCommitId }}</small>
                 </p>
                 <button type="button" class="logout-button" @click="handleLogout">
                     退出登录
@@ -378,6 +383,7 @@ import type {
     StreamEvent,
     ToolCall,
 } from "./types";
+import { apiFetch } from "./utils/apiFetch";
 import { createMessageId } from "./utils/messageId";
 import { readVideoPlayer } from "./utils/videoPlayer";
 import { renderMarkdown } from "./utils/renderMarkdown";
@@ -404,6 +410,10 @@ const snapshotPreviewEl = ref<HTMLElement | null>(null);
 const enlargedSnapshot = ref<SnapshotImage | null>(null);
 const offlineAlerts = ref<AlarmMessage[]>([]);
 const currentOfflineAlert = computed(() => offlineAlerts.value[0] ?? null);
+const commitId = ref("");
+const shortCommitId = computed(() =>
+    commitId.value.length > 7 ? commitId.value.slice(0, 7) : commitId.value,
+);
 let activeRequest: AbortController | null = null;
 let stopOfflineAlerts: (() => void) | null = null;
 let scrollScheduled = false;
@@ -458,10 +468,24 @@ onBeforeUnmount(() => {
 onMounted(() => {
     void loadConversations();
     void loadDevices();
+    void loadServiceVersion();
     stopOfflineAlerts = createOfflineAlertStream(API_BASE_URL, (alert) => {
         offlineAlerts.value.push(alert);
     });
 });
+
+async function loadServiceVersion() {
+    try {
+        const response = await apiFetch(`${API_BASE_URL}/api/v1/version`);
+        if (!response.ok) {
+            return;
+        }
+        const data = (await response.json()) as { version?: string };
+        commitId.value = String(data.version ?? "").trim();
+    } catch {
+        // 版本展示是增强信息，失败时保持隐藏，不影响聊天。
+    }
+}
 
 function openSnapshotPreview(snapshot: SnapshotImage) {
     enlargedSnapshot.value = snapshot;

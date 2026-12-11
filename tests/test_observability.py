@@ -92,6 +92,13 @@ def test_redact_masks_quoted_assignment_values():
         assert "json-secret" not in result
 
 
+def test_redact_does_not_pair_unclosed_quote_with_next_assignment():
+    result = redact("request: token='hacked password='realpass'")
+
+    assert "hacked" not in result
+    assert "realpass" not in result
+
+
 def test_redact_handles_nested_url_values():
     result = redact(
         {"data": {"url": "https://bucket.example.com/a.jpg?X-Amz-Signature=abcdef123456"}}

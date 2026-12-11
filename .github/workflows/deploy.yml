@@ -80,6 +80,8 @@ jobs:
               git reset --hard origin/master
             fi
             CURRENT_SHA="$(git rev-parse HEAD)"
+            # 注入到容器，供 /health 和前端展示当前版本。
+            export GIT_COMMIT="$CURRENT_SHA"
             echo "==> 部署 commit: ${CURRENT_SHA}"
 
             rollback() {
@@ -93,6 +95,7 @@ jobs:
                 rm -f .deploy-state/current-sha
               fi
               if [ -n "$PREV_IMAGE_ID" ] && docker tag "$PREV_IMAGE_ID" "$IMAGE"; then
+                export GIT_COMMIT="$PREV_SHA"
                 docker compose up -d --no-build --force-recreate --remove-orphans >&2 || true
               else
                 echo "==> 备份镜像不可用，停止失败版本容器" >&2

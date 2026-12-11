@@ -290,6 +290,17 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   background: #b98b2d;
 }
 
+.connection .commit-id {
+  margin-left: auto;
+  padding-left: 8px;
+  border-left: 1px solid rgba(0, 0, 0, .1);
+  color: #8a8a8a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: -.2px;
+  white-space: nowrap;
+}
+
 .connection.active span {
   background: #19a463;
   box-shadow: 0 0 0 3px rgba(25, 164, 99, .12);

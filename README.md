@@ -105,6 +105,7 @@ nano .env   # 或用你喜欢的编辑器
 | `LOG_LEVEL` | 否 | 日志级别 | `DEBUG`、`INFO`、`WARNING`、`ERROR` |
 | `TRACE_MAX_VALUE_CHARS` | 否 | 单个 Trace 属性最大字符数 | `8000` |
 | `TRACE_EXCLUDE_PATHS` | 否 | 逗号分隔的路径前缀；GET 请求不进入 Trace | `/health,/api/v1/scheduled-tasks` |
+| `GIT_COMMIT` | 否 | 部署版本；CI/CD 自动注入，本地显示 `dev` | `7bb41ff` |
 <!-- /AUTO-GENERATED -->
 
 > **什么是 .env 文件？**
@@ -388,6 +389,7 @@ uv add --dev 包名
 |------|------|------|
 | `GET` | `/api/v1/devices` | 查询设备列表 |
 | `GET` | `/api/v1/devices/{device_sn}` | 查询设备详情 |
+| `GET` | `/api/v1/version` | 查询当前部署版本 |
 | `POST` | `/api/v1/chat` | 同步发送 Agent 消息 |
 | `POST` | `/api/v1/chat/stream` | 以 SSE 流式接收 Agent 回复 |
 | `GET` | `/api/v1/conversations` | 获取会话列表 |

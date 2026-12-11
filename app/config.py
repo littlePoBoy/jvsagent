@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     messages_db_path: str = "data/messages.db"
     conversations_db_path: str = "data/conversations.db"
 
+    # 部署版本（由 CI/CD 注入；本地默认 dev）
+    git_commit: str = "dev"
+
     # 日志
     log_level: str = "INFO"
 

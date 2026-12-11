@@ -11,6 +11,7 @@ services:
       - .env
     environment:
       TZ: Asia/Shanghai
+      GIT_COMMIT: ${GIT_COMMIT:-dev}
       # 复用宿主机现有 Phoenix 所在网络，容器内直接通过服务名访问
       PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006
     ports:
