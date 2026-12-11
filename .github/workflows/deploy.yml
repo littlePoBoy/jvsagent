@@ -80,9 +80,18 @@ jobs:
               git reset --hard origin/master
             fi
             CURRENT_SHA="$(git rev-parse HEAD)"
-            # 注入到容器，供 /health 和前端展示当前版本。
+            # 注入到容器，供 /api/v1/version 和前端展示当前版本。
             export GIT_COMMIT="$CURRENT_SHA"
             echo "==> 部署 commit: ${CURRENT_SHA}"
+
+            persist_git_commit() {
+              local sha="$1"
+              if grep -q '^GIT_COMMIT=' .env; then
+                sed -i "s/^GIT_COMMIT=.*/GIT_COMMIT=${sha}/" .env
+              else
+                printf '\nGIT_COMMIT=%s\n' "$sha" >> .env
+              fi
+            }
 
             rollback() {
               echo "==> 回滚到部署前版本: commit ${PREV_SHA}" >&2
@@ -95,6 +104,7 @@ jobs:
                 rm -f .deploy-state/current-sha
               fi
               if [ -n "$PREV_IMAGE_ID" ] && docker tag "$PREV_IMAGE_ID" "$IMAGE"; then
+                persist_git_commit "$PREV_SHA"
                 export GIT_COMMIT="$PREV_SHA"
                 docker compose up -d --no-build --force-recreate --remove-orphans >&2 || true
               else
@@ -130,8 +140,10 @@ jobs:
             done
 
             if [ "$healthy" = "true" ]; then
-              # 只有健康检查通过才更新部署版本记录。
+              # 只有健康检查通过才更新部署版本记录；同时写回 .env，
+              # 保证之后手动 docker compose 启动时仍显示真实版本。
               echo "$CURRENT_SHA" > .deploy-state/current-sha
+              persist_git_commit "$CURRENT_SHA"
               echo "部署成功"
               # 只保留一个回滚镜像：清理历史 backup-* 标签，再回收悬空镜像。
               docker images --format '{{.Repository}}:{{.Tag}}' --filter 'reference=jvs-agent:backup-*' \

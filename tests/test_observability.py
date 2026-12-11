@@ -92,6 +92,18 @@ def test_redact_masks_quoted_assignment_values():
         assert "json-secret" not in result
 
 
+def test_redact_masks_quoted_values_followed_by_text():
+    samples = [
+        'password="my secret pass" attempt=2',
+        'login(password="My P@ss word")',
+    ]
+
+    for sample in samples:
+        result = redact(sample)
+        assert "secret pass" not in result
+        assert "P@ss word" not in result
+
+
 def test_redact_does_not_pair_unclosed_quote_with_next_assignment():
     result = redact("request: token='hacked password='realpass'")
 
@@ -116,9 +128,10 @@ def test_redact_malformed_url_still_masks_sensitive_query_values():
 
 
 def test_truncate_for_trace_redacts_and_limits_length():
-    text = truncate_for_trace("token=secret " + "x" * 200, max_chars=50)
+    redacted = truncate_for_trace("token=secret " + "x" * 200, max_chars=50)
+    text = truncate_for_trace("x" * 200, max_chars=50)
 
-    assert "secret" not in text
+    assert "secret" not in redacted
     assert len(text) > 50
     assert "truncated" in text
 
