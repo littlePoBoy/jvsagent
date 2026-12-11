@@ -194,6 +194,31 @@ def test_sensitive_tool_span_marks_success():
     assert span.status.status_code == StatusCode.OK
 
 
+def test_sensitive_tool_span_includes_run_context():
+    from app.agent.graph import _start_tool_span
+    from app.observability.context import RunContext, bind_run_context
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    configure_tracing_for_tests(provider)
+    context = RunContext(
+        run_id="run-1",
+        conversation_id="conversation-1",
+        thread_id="thread-1",
+    )
+
+    with bind_run_context(context):
+        span = _start_tool_span(
+            {"name": "reboot_device", "args": {"device_sn": "camera-001"}, "id": "call-1"}
+        )
+        span.end()
+
+    exported = exporter.get_finished_spans()[0]
+    assert exported.attributes["session.id"] == "conversation-1"
+    assert exported.attributes["jvs.agent.run_id"] == "run-1"
+
+
 def test_graph_decision_node_is_not_named_agent(monkeypatch: pytest.MonkeyPatch):
     from app.agent.graph import build_graph
 

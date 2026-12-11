@@ -370,6 +370,11 @@ async def decide_approval(
     set_span_kind(approval_span, SPAN_KIND_GUARDRAIL)
     approval_span.set_attribute(JVS_APPROVAL_ID, approval_id)
     approval_span.set_attribute("jvs.approval.decision", body.decision)
+    existing = approval_store.get(approval_id)
+    if existing is not None:
+        approval_span.set_attribute(SESSION_ID, existing.conversation_id)
+        if existing.run_id:
+            approval_span.set_attribute(JVS_RUN_ID, existing.run_id)
     try:
         record = approval_store.decide(approval_id, body.decision, body.device_sn)
         approval_span.set_attribute(SESSION_ID, record.conversation_id)

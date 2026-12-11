@@ -151,6 +151,10 @@ def test_chat_stream_emits_approval_and_resume_decision():
                     StatusCode.OK,
                     StatusCode.ERROR,
                 ]
+                assert all(
+                    span.attributes.get("session.id") == "conversation-reboot"
+                    for span in decision_spans
+                )
     finally:
         conversation_store._conversations.pop("conversation-reboot", None)
         approval_store.clear()

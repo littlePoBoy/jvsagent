@@ -46,7 +46,12 @@ _JWT_PATTERN = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-
 _PHONE_PATTERN = re.compile(r"\b1[3-9]\d{9}\b")
 _ID_CARD_PATTERN = re.compile(r"\b\d{17}[\dXx]\b")
 _ASSIGNMENT_PATTERN = re.compile(
-    r"(?i)\b(api[_-]?key|app[_-]?secret|password|secret|token)(\s*[:=]\s*)([^\s,;]+)"
+    r"(?i)\b("
+    r"x-amz-security-token|x-amz-credential|x-amz-signature|"
+    r"x-goog-credential|x-goog-signature|"
+    r"access_token|api[_-]?key|app[_-]?secret|key-pair-id|sessiontoken|"
+    r"password|secret|signature|token|sig|auth|policy"
+    r")(\s*[:=]\s*)([^\s,;&'\"]+)"
 )
 
 
@@ -71,9 +76,7 @@ def _is_sensitive_query_key(key: str) -> bool:
     return False
 
 
-def _redact_text(value: str) -> str:
-    # 字符串里常出现 str(dict) / JSON 片段，先找出其中的完整 URL，再处理普通文本规则。
-    value = _URL_PATTERN.sub(lambda match: _redact_url(match.group(0)), value)
+def _redact_text_patterns(value: str) -> str:
     value = _BEARER_PATTERN.sub(lambda match: f"{match.group(1)}{REDACTED}", value)
     value = _JWT_PATTERN.sub(REDACTED, value)
     value = _ASSIGNMENT_PATTERN.sub(
@@ -88,13 +91,19 @@ def _redact_text(value: str) -> str:
     return value
 
 
+def _redact_text(value: str) -> str:
+    # 字符串里常出现 str(dict) / JSON 片段，先找出其中的完整 URL，再处理普通文本规则。
+    value = _URL_PATTERN.sub(lambda match: _redact_url(match.group(0)), value)
+    return _redact_text_patterns(value)
+
+
 def _redact_url(value: str) -> str:
     try:
         parts = urlsplit(value)
     except ValueError:
-        return value
+        return _redact_text_patterns(value)
     if parts.scheme.lower() not in _URL_SCHEMES:
-        return value
+        return _redact_text_patterns(value)
     query = [
         (key, REDACTED if _is_sensitive_query_key(key) else val)
         for key, val in parse_qsl(parts.query, keep_blank_values=True)

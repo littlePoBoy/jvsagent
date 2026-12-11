@@ -21,6 +21,7 @@ from app.observability.attributes import (
     SPAN_KIND_RETRIEVER,
     set_current_run_attributes,
 )
+from app.observability.errors import classify_error_or
 from app.observability.redaction import redact
 from app.observability.tracing import (
     get_tracer,
@@ -284,7 +285,9 @@ def get_retriever_tool():
             try:
                 results = store.similarity_search(query, k=3)
             except Exception as exc:
-                record_span_error(span, exc, error_code="KNOWLEDGE_BASE_UNAVAILABLE")
+                record_span_error(
+                    span, exc, error_code=classify_error_or(exc, "KNOWLEDGE_BASE_UNAVAILABLE")
+                )
                 raise
             span.set_attribute("retrieval.document_count", len(results))
             if not results:

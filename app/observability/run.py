@@ -22,7 +22,7 @@ from app.observability.attributes import (
 )
 from app.observability.context import RunContext, bind_run_context
 from app.observability.errors import UNKNOWN_ERROR, classify_error
-from app.observability.redaction import redact
+from app.observability.redaction import redact, truncate_for_trace
 from app.observability.tracing import get_tracer, mark_span_ok, record_span_error
 
 
@@ -121,7 +121,7 @@ class AgentRunTrace:
         set_attributes(
             self.span,
             {
-                OUTPUT_VALUE: str(redact(value)),
+                OUTPUT_VALUE: truncate_for_trace(value, settings.trace_max_value_chars),
                 OUTPUT_MIME_TYPE: mime_type,
             },
         )

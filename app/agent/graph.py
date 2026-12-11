@@ -25,6 +25,7 @@ from app.observability.attributes import (
     SPAN_KIND_TOOL,
     TOOL_NAME,
     TOOL_PARAMETERS,
+    set_current_run_attributes,
     set_run_attributes,
     set_span_kind,
 )
@@ -108,6 +109,7 @@ def _start_tool_span(tool_call: dict[str, Any]):
         context=langchain_parent_context(),
     )
     set_span_kind(span, SPAN_KIND_TOOL)
+    set_current_run_attributes(span)
     span.set_attribute(TOOL_NAME, str(tool_call["name"]))
     span.set_attribute(
         TOOL_PARAMETERS,

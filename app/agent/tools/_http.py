@@ -121,7 +121,9 @@ def cloudsee_api_request(path: str, json: dict | None = None) -> dict:
             logger.info("慧视云 API 响应: POST %s status=%s", redact(url), resp.status_code)
             resp.raise_for_status()
             result = resp.json()
-            span.set_attribute(OUTPUT_VALUE, truncate_for_trace(result))
+            span.set_attribute(
+                OUTPUT_VALUE, truncate_for_trace(result, settings.trace_max_value_chars)
+            )
             span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
             mark_span_ok(span)
             return result
@@ -190,7 +192,9 @@ def device_api_request(
             logger.info("设备 API 响应: %s %s status=%s", method, redact(url), resp.status_code)
             resp.raise_for_status()
             result = resp.json()
-            span.set_attribute(OUTPUT_VALUE, truncate_for_trace(result))
+            span.set_attribute(
+                OUTPUT_VALUE, truncate_for_trace(result, settings.trace_max_value_chars)
+            )
             span.set_attribute(OUTPUT_MIME_TYPE, "application/json")
             mark_span_ok(span)
             return result

@@ -65,6 +65,13 @@ def test_redact_handles_nested_url_values():
     assert result["data"]["url"].startswith("https://bucket.example.com/a.jpg?")
 
 
+def test_redact_malformed_url_still_masks_sensitive_query_values():
+    result = redact("https://[::1/bad?X-Amz-Signature=abcdef123456&token=secret-token")
+
+    assert "abcdef123456" not in result
+    assert "secret-token" not in result
+
+
 def test_truncate_for_trace_redacts_and_limits_length():
     text = truncate_for_trace("token=secret " + "x" * 200, max_chars=50)
 
