@@ -106,6 +106,20 @@ def test_redact_masks_quoted_values_followed_by_text():
         assert "Rex's toy, ball" not in result
 
 
+def test_redact_masks_multiline_quoted_values():
+    sample = (
+        'app_secret="-----BEGIN PRIVATE KEY-----\n'
+        "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ\n"
+        '-----END PRIVATE KEY-----"'
+    )
+
+    result = redact(sample)
+
+    assert "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ" not in result
+    assert "END PRIVATE KEY" not in result
+    assert result.startswith("app_secret=")
+
+
 def test_redact_does_not_pair_unclosed_quote_with_next_assignment():
     result = redact("request: token='hacked password='realpass'")
 
