@@ -56,6 +56,18 @@ def test_redact_masks_signed_url_params_embedded_in_text_and_wss():
     assert redacted_live.startswith("wss://media.example.com:20380/live/123?")
 
 
+def test_redact_masks_underscore_query_keys():
+    result = redact(
+        "https://example.com/a?access_token=access-secret"
+        "&api_key=api-secret&sign=sign-secret&channel=1"
+    )
+
+    assert "access-secret" not in result
+    assert "api-secret" not in result
+    assert "sign-secret" not in result
+    assert "channel=1" in result
+
+
 def test_redact_handles_nested_url_values():
     result = redact(
         {"data": {"url": "https://bucket.example.com/a.jpg?X-Amz-Signature=abcdef123456"}}

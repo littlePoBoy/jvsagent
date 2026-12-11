@@ -20,8 +20,9 @@ _SENSITIVE_KEY_PARTS = (
 )
 # 查询参数名统一按小写、连字符形式比较。
 _SENSITIVE_QUERY_KEYS = {
-    "access_token",
-    "api_key",
+    # 统一使用连字符形式，_is_sensitive_query_key 会把下划线转成连字符再比较。
+    "access-token",
+    "api-key",
     "auth",
     "key",
     "key-pair-id",
@@ -50,7 +51,7 @@ _ASSIGNMENT_PATTERN = re.compile(
     r"x-amz-security-token|x-amz-credential|x-amz-signature|"
     r"x-goog-credential|x-goog-signature|"
     r"access_token|api[_-]?key|app[_-]?secret|key-pair-id|sessiontoken|"
-    r"password|secret|signature|token|sig|auth|policy"
+    r"password|secret|signature|sign|token|sig|auth|policy"
     r")(\s*[:=]\s*)([^\s,;&'\"]+)"
 )
 
