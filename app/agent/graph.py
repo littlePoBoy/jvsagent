@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessageChunk, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Command
@@ -214,6 +215,13 @@ SCHEDULED_TASK_PROMPT = (
 )
 
 
+def tool_error_message(error: Exception) -> str:
+    """普通工具异常转成 ToolMessage；interrupt 等控制流异常继续向上冒泡。"""
+    if isinstance(error, GraphBubbleUp):
+        raise error
+    return f"工具执行失败: {type(error).__name__}: {error}"
+
+
 def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYSTEM_PROMPT):
     """构建 Agent 状态图。
 
@@ -228,7 +236,7 @@ def build_graph(*, tool_names: set[str] | None = None, system_prompt: str = SYST
 
     tool_node = ToolNode(
         tools,
-        handle_tool_errors=True,
+        handle_tool_errors=tool_error_message,
         wrap_tool_call=trace_sensitive_tool_call,
         awrap_tool_call=trace_sensitive_tool_call_async,
     )
