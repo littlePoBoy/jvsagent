@@ -650,11 +650,15 @@ async function loadDevices() {
 }
 
 async function selectConversation(selectedConversationId: string) {
-    if (
-        isStreaming.value ||
-        isLoadingHistory.value ||
-        selectedConversationId === conversationId.value
-    ) {
+    if (isStreaming.value || isLoadingHistory.value) {
+        return;
+    }
+
+    // 从定时任务/报警等其他功能页点击当前会话时，会话 id 没变，
+    // 但仍需要把视图切回对话页，否则会停留在原功能页。
+    if (selectedConversationId === conversationId.value) {
+        activeView.value = "chat";
+        scrollToLatest();
         return;
     }
 

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App.vue'
 import { streamChat, submitApprovalDecision } from './composables/useChatStream'
+import { fetchConversationHistory, fetchConversations } from './composables/useConversations'
 import { fetchDevices } from './composables/useDevices'
 import { createOfflineAlertStream } from './composables/useOfflineAlerts'
 import { createScheduledTask, previewScheduledTask } from './composables/useScheduledTasks'
@@ -97,6 +98,57 @@ describe('设备离线提醒', () => {
 })
 
 describe('历史会话导航', () => {
+  it('从其他功能页点击当前会话可以返回对话页', async () => {
+    vi.mocked(fetchConversations).mockResolvedValueOnce([
+      {
+        conversation_id: 'conv-1',
+        title: '@12221S8GAR8Y 查询设备信息',
+        created_at: '2026-12-12T10:00:00+08:00',
+      },
+    ])
+    vi.mocked(fetchConversationHistory).mockResolvedValueOnce({
+      conversation_id: 'conv-1',
+      messages: [
+        { role: 'user', content: '查询设备信息', timestamp: '2026-12-12T10:00:00+08:00' },
+      ],
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: vi.fn(),
+    })
+    const app = createApp(App)
+    app.mount(root)
+    await Promise.resolve()
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    // 打开历史会话，进入对话页。
+    root.querySelector<HTMLButtonElement>('.conversation-item')?.click()
+    await Promise.resolve()
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+    expect(root.querySelector('.chat-panel')).not.toBeNull()
+
+    // 切到定时任务页。
+    root.querySelector<HTMLButtonElement>('.sidebar-menu-item')?.click()
+    await nextTick()
+    expect(root.querySelector('.tasks-panel')).not.toBeNull()
+    expect(root.querySelector('.chat-panel')).toBeNull()
+
+    // 再次点击当前会话，应回到对话页而不是停留在定时任务页。
+    root.querySelector<HTMLButtonElement>('.conversation-item')?.click()
+    await nextTick()
+    expect(root.querySelector('.chat-panel')).not.toBeNull()
+    expect(root.querySelector('.tasks-panel')).toBeNull()
+
+    app.unmount()
+  })
+
   it('可以折叠和展开历史会话列表', async () => {
     const root = document.createElement('div')
     document.body.append(root)
