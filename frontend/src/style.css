@@ -36,7 +36,6 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   grid-template-columns: 260px minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
-  min-height: 100%;
   overflow: hidden;
   background: #fcfcfc;
 }

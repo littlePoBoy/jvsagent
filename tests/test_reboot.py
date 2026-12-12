@@ -3,6 +3,7 @@ from unittest.mock import patch
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Command
@@ -33,6 +34,20 @@ def build_reboot_graph():
     graph.add_edge(START, "tools")
     graph.add_edge("tools", END)
     return graph.compile(checkpointer=InMemorySaver())
+
+
+def test_tool_error_message_handles_regular_errors():
+    message = tool_error_message(ValueError("boom"))
+
+    assert "工具执行失败" in message
+    assert "ValueError" in message
+
+
+def test_tool_error_message_reraises_control_flow_errors():
+    error = GraphBubbleUp("stop")
+
+    with pytest.raises(GraphBubbleUp):
+        tool_error_message(error)
 
 
 @patch("app.agent.tools.reboot.cloudsee_api_request")
