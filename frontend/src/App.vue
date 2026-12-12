@@ -462,10 +462,12 @@ function scrollToLatest() {
 
 watch(() => messages.value.length, scrollToLatest);
 onBeforeUnmount(() => {
+    document.body.classList.remove("authenticated-app");
     activeRequest?.abort();
     stopOfflineAlerts?.();
 });
 onMounted(() => {
+    document.body.classList.add("authenticated-app");
     void loadConversations();
     void loadDevices();
     void loadServiceVersion();

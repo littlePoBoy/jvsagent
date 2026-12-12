@@ -23,6 +23,10 @@ body {
   line-height: 24px;
 }
 
+body.authenticated-app {
+  overflow: hidden;
+}
+
 button, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .45; }
@@ -1736,13 +1740,14 @@ textarea::placeholder { color: #8c8c8c; }
   #app {
     height: auto;
   }
-  body {
+  body.authenticated-app {
     min-height: 100vh;
     overflow: auto;
   }
   .shell {
     display: block;
     height: auto;
+    min-height: 0;
     overflow: visible;
   }
   .sidebar {
