@@ -68,14 +68,29 @@ class AgentRunTrace:
         set_run_attributes(self._span, self.run_context)
         set_attributes(self._span, self.attributes)
         if self.input_value is not None and settings.trace_capture_inputs:
-            set_attributes(
-                self._span,
-                {
-                    INPUT_VALUE: str(redact(self.input_value)),
-                    INPUT_MIME_TYPE: self.input_mime_type,
-                },
-            )
+            input_attributes = {
+                INPUT_VALUE: str(redact(self.input_value)),
+                INPUT_MIME_TYPE: self.input_mime_type,
+            }
+            set_attributes(self._span, input_attributes)
+            # Phoenix 的 Sessions 页面从 Trace 根 Span 读取 first input / last output。
+            # 聊天请求的根 Span 是 HTTP 请求 Span，这里同步一份，避免 Session 展示为空。
+            self._mirror_to_parent(input_attributes)
         return self
+
+    def _mirror_to_parent(self, attributes: dict[str, Any]) -> None:
+        if self.parent_context is None:
+            return
+        parent_span = trace.get_current_span(self.parent_context)
+        if not parent_span.get_span_context().is_valid:
+            return
+        if (
+            self._span is not None
+            and parent_span.get_span_context().span_id
+            == self._span.get_span_context().span_id
+        ):
+            return
+        set_attributes(parent_span, attributes)
 
     @property
     def span(self) -> Span:
@@ -118,13 +133,12 @@ class AgentRunTrace:
     def set_output(self, value: Any, *, mime_type: str = "text/plain") -> None:
         if not settings.trace_capture_outputs:
             return
-        set_attributes(
-            self.span,
-            {
-                OUTPUT_VALUE: truncate_for_trace(value, settings.trace_max_value_chars),
-                OUTPUT_MIME_TYPE: mime_type,
-            },
-        )
+        output_attributes = {
+            OUTPUT_VALUE: truncate_for_trace(value, settings.trace_max_value_chars),
+            OUTPUT_MIME_TYPE: mime_type,
+        }
+        set_attributes(self.span, output_attributes)
+        self._mirror_to_parent(output_attributes)
 
     def record_error(self, error: BaseException) -> None:
         self._errored = True

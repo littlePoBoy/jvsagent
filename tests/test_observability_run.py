@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -77,6 +78,32 @@ def test_agent_trace_records_context_attributes_and_child_parent(
         "X-Trace-ID": format(root.context.trace_id, "032x"),
     }
     assert root.status.status_code == StatusCode.OK
+
+
+def test_agent_trace_mirrors_io_to_parent_http_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "trace_capture_inputs", True)
+    monkeypatch.setattr(settings, "trace_capture_outputs", True)
+    exporter = _exporter()
+    tracer = get_tracer("tests")
+    parent = tracer.start_span("POST /api/v1/chat")
+    parent_context = trace.set_span_in_context(parent)
+
+    with agent_trace(
+        "jvs.test",
+        _run_context(),
+        tracer_name="tests",
+        parent_context=parent_context,
+        input_value="token=secret-input",
+    ) as run:
+        run.set_output("plain output")
+    parent.end()
+
+    spans = {span.name: span for span in exporter.get_finished_spans()}
+    root = spans["POST /api/v1/chat"]
+    assert root.attributes[INPUT_VALUE] == "token=[REDACTED]"
+    assert root.attributes[OUTPUT_VALUE] == "plain output"
 
 
 def test_agent_trace_records_output_and_redacted_error(
