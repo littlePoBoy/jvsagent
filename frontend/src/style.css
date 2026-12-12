@@ -9,10 +9,16 @@
 
 * { box-sizing: border-box; }
 
+html,
+body,
+#app {
+  height: 100%;
+}
+
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
+  overflow: hidden;
   color: #0d0d0d;
   background: #fcfcfc;
   line-height: 24px;
@@ -26,6 +32,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: #fcfcfc;
 }
@@ -232,10 +239,11 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 
 .chat-panel {
   display: grid;
-  grid-template-rows: 56px 1fr auto;
+  grid-template-rows: 56px minmax(0, 1fr) auto;
   height: 100%;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: #fcfcfc;
 }
 
@@ -323,7 +331,9 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 }
 
 .conversation {
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 34px clamp(20px, 6vw, 72px) 28px;
 }
 
@@ -1722,6 +1732,15 @@ textarea::placeholder { color: #8c8c8c; }
 .alarm-empty p { margin: 0; }
 
 @media (max-width: 760px) {
+  html,
+  body,
+  #app {
+    height: auto;
+  }
+  body {
+    min-height: 100vh;
+    overflow: auto;
+  }
   .shell {
     display: block;
     height: auto;
