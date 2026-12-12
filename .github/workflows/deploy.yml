@@ -35,7 +35,6 @@ jobs:
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: ${{ vars.DEPLOY_PORT || 22 }}
           command_timeout: 20m
-          script_stop: true
           script: |
             set -euo pipefail
             cd "${{ vars.DEPLOY_PATH }}"
