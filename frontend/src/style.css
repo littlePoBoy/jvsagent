@@ -18,7 +18,6 @@ body,
 body {
   margin: 0;
   min-width: 320px;
-  overflow: hidden;
   color: #0d0d0d;
   background: #fcfcfc;
   line-height: 24px;
